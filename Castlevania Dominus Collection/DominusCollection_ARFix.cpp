@@ -147,7 +147,7 @@ namespace Settings
             bool skipIntro = true;
             int startGame = 0;
             bool loadLatestSave = false;
-            bool isHauntedCastleWide = false;
+            bool isArcadeWide = false;
             bool isLevelMirrored = true;
         };
 
@@ -290,11 +290,11 @@ namespace Settings
             inipp::get_value(ini.sections["Intro"], "Skip", loaded.skipIntro);
             inipp::get_value(ini.sections["Start"], "Game", loaded.startGame);
             inipp::get_value(ini.sections["Start"], "LoadLatestSave", loaded.loadLatestSave);
-            inipp::get_value(ini.sections["HauntedCastle"], "ExperimentalWide", loaded.isHauntedCastleWide);
+            inipp::get_value(ini.sections["HauntedCastle"], "ExperimentalWide", loaded.isArcadeWide);
             inipp::get_value(ini.sections["HauntedCastle"], "MirrorLevelEnds", loaded.isLevelMirrored);
 
             loaded.layout = ParseLayout(layout);
-            loaded.isHauntedCastleWide &= loaded.layout == LayoutMode::Wide;
+            loaded.isArcadeWide &= loaded.layout == LayoutMode::Wide;
             loaded.minimumSideWidth = std::clamp(loaded.minimumSideWidth, 0.0f, 50.0f);
             if (loaded.startGame < 0 || loaded.startGame > 5)
                 loaded.startGame = 0;
@@ -2626,7 +2626,7 @@ namespace ArcadeView
 
         int WantedWidth()
         {
-            if (!Settings::Get().isHauntedCastleWide)
+            if (!Settings::Get().isArcadeWide)
                 return stockWidth;
             constexpr float columnStep = 4.0f;
             const RECT window = GameWindow::TargetRect();
@@ -2746,7 +2746,7 @@ namespace RemakeView
 
         float WantedWidth()
         {
-            if (!Settings::Get().isHauntedCastleWide)
+            if (Settings::Get().layout != Settings::LayoutMode::Wide)
                 return stockWidth;
             const RECT window = GameWindow::TargetRect();
             const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
@@ -2970,7 +2970,7 @@ namespace RemakeView
         float Enter()
         {
             viewWidth = WantedWidth();
-            isActive = Settings::Get().isHauntedCastleWide;
+            isActive = Settings::Get().layout == Settings::LayoutMode::Wide;
             SPDLOG_INFO("Haunted Castle Revisited screen {}x{}.", viewWidth.load(), stockHeight);
             return viewWidth;
         }
@@ -4701,7 +4701,7 @@ namespace WideView
             if (name == L"ac_dracula.dll")
             {
                 ArcadeView::Remove();
-                if (reason == loaded && Settings::Get().isHauntedCastleWide)
+                if (reason == loaded && Settings::Get().isArcadeWide)
                     ArcadeView::Install(static_cast<std::uint8_t*>(module->base));
                 return;
             }
@@ -4775,13 +4775,13 @@ namespace Scripts
             Revision,
             LayoutEnabled,
             FirstScreenValue,
-            IsHauntedCastleWide = 11,
+            IsArcadeWide = 11,
             QueryCount
         };
 
         constexpr int valuesPerScreen = 3;
         constexpr int screenCount = 3;
-        static_assert(FirstScreenValue + screenCount * valuesPerScreen == IsHauntedCastleWide);
+        static_assert(FirstScreenValue + screenCount * valuesPerScreen == IsArcadeWide);
         constexpr float fixedPointScale = 100.0f;
 
         constexpr int dualScreenGameCount = 3;
@@ -4841,8 +4841,10 @@ function aar_apply_layout(_systemdata, _emu_task)
 {
   if (!::aar_watcher) ::aar_watcher = fork(::aar_watch);
   if (!::aar_query(1)) return;
-  if (::g_emu_task.getEmuModuleNum() >= 3) {
-    if (::aar_query(11)) ::aar_fill_height(_emu_task);
+  local module = ::g_emu_task.getEmuModuleNum();
+  if (module >= 3) {
+    local is_wide = module == 3 ? ::aar_query(11) : ::aar_query(1) == 3;
+    if (is_wide) ::aar_fill_height(_emu_task);
     return;
   }
   local mirror = ::aar_mirror(_systemdata.get_value(SystemDataValueIndex.SETTING_SCREEN));
@@ -4965,8 +4967,8 @@ function _play_standalone_check_auto_launch_load_game(session, _title_control)
                 return Settings::revision;
             if (query == LayoutEnabled)
                 return static_cast<int>(settings.layout);
-            if (query == IsHauntedCastleWide)
-                return settings.isHauntedCastleWide ? 1 : 0;
+            if (query == IsArcadeWide)
+                return settings.isArcadeWide ? 1 : 0;
             const int index = query - FirstScreenValue;
             if (index >= screenCount * valuesPerScreen || bounds.width <= 0 || bounds.height <= 0)
                 return 0;
@@ -5052,7 +5054,7 @@ namespace
             ReportFailure("Unsupported game version.");
             return;
         }
-        if (Settings::Get().isHauntedCastleWide && !RemakeView::Install())
+        if (!RemakeView::Install())
             SPDLOG_ERROR("Unknown build of Haunted Castle Revisited, it may not fill the screen.");
         if (!WideView::Install())
             SPDLOG_ERROR("Unknown build of the collection, Wide is off and Auto is used.");

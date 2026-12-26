@@ -4,7 +4,7 @@
 
 ![Castlevania Dominus Collection at 4:3, 16:10 and 48:9](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/Castlevania%20Dominus%20Collection/demo.jpg)
 
-Dawn of Sorrow, Portrait of Ruin and Order of Ecclesia fill the whole screen, from 4:3 to 48:9. You see more of the room and the rooms next to it. The map and status are see-through panels in the corners. Haunted Castle and Haunted Castle Revisited keep their original view, as large as the screen allows.
+Dawn of Sorrow, Portrait of Ruin and Order of Ecclesia fill the whole screen, from 4:3 to 48:9. You see more of the room and the rooms next to it. The map and status are see-through panels in the corners. Haunted Castle Revisited fills the screen too. The original Haunted Castle keeps its original view, as large as the screen allows.
 
 ## Install
 
@@ -67,8 +67,8 @@ Change these in `DominusCollection_ARFix.ini`:
 | Make them more or less see-through | `OverlayOpacity` |
 | Look further with the right stick | `LookDistance = 100` |
 | Use the right stick and SELECT as in the original | `LookAround = false`, `ClickResizesMap = false`, `SelectCyclesOverlay = false` |
-| See more of the level at the sides in both Haunted Castle games (experimental, some glitches) | `ExperimentalWide = true` |
-| With that on, leave the picture black past the ends of a level | `MirrorLevelEnds = false` |
+| See more of the level at the sides in the original Haunted Castle (experimental, some glitches) | `ExperimentalWide = true` |
+| Leave the picture black past the ends of a Haunted Castle level | `MirrorLevelEnds = false` |
 | See the logos and the opening movie | `Skip = false` |
 
 What they look like:
@@ -79,6 +79,6 @@ What they look like:
 
 - Some areas beside a room stay black.
 - The collection menu, title screens and story scenes keep their original shape.
-- `ExperimentalWide` can show wrong scenery, effects or enemies at the sides of both Haunted Castle games.
-- `ExperimentalWide`: change the screen shape before you start the game, not while it runs.
-- `ExperimentalWide`: on 32:9 and wider, enemies far at the sides appear a little late.
+- `ExperimentalWide` can show wrong scenery, effects or enemies at the sides of the original Haunted Castle.
+- Both Haunted Castle games: change the screen shape before you start the game, not while it runs.
+- Both Haunted Castle games: on 32:9 and wider, enemies far at the sides appear a little late.
