@@ -147,6 +147,8 @@ namespace Settings
             bool skipIntro = true;
             int startGame = 0;
             bool loadLatestSave = false;
+            bool isHauntedCastleWide = false;
+            bool isLevelMirrored = true;
         };
 
         std::mutex valuesMutex;
@@ -288,10 +290,13 @@ namespace Settings
             inipp::get_value(ini.sections["Intro"], "Skip", loaded.skipIntro);
             inipp::get_value(ini.sections["Start"], "Game", loaded.startGame);
             inipp::get_value(ini.sections["Start"], "LoadLatestSave", loaded.loadLatestSave);
+            inipp::get_value(ini.sections["HauntedCastle"], "ExperimentalWide", loaded.isHauntedCastleWide);
+            inipp::get_value(ini.sections["HauntedCastle"], "MirrorLevelEnds", loaded.isLevelMirrored);
 
             loaded.layout = ParseLayout(layout);
+            loaded.isHauntedCastleWide &= loaded.layout == LayoutMode::Wide;
             loaded.minimumSideWidth = std::clamp(loaded.minimumSideWidth, 0.0f, 50.0f);
-            if (loaded.startGame < 0 || loaded.startGame > 3)
+            if (loaded.startGame < 0 || loaded.startGame > 5)
                 loaded.startGame = 0;
 
             overlayChoice = OverlayChoice::FromSettings;
@@ -1875,6 +1880,1157 @@ float4 Sky(Corner corner) : SV_Target
     }
 }
 
+namespace ArcadeView
+{
+    namespace
+    {
+        constexpr int stockWidth = 256;
+        constexpr int stockHeight = 224;
+        constexpr int tileSize = 8;
+        constexpr int blockTiles = 4;
+        constexpr int pageTiles = 32;
+        constexpr int pageSize = pageTiles * tileSize;
+        constexpr int blocksPerPage = pageTiles / blockTiles;
+        constexpr int layerCount = 2;
+        constexpr int romBankSize = 0x2000;
+        constexpr int bankedAddress = 0x6000;
+        constexpr int fixedAddress = 0x8000;
+        constexpr int blockBank = 6;
+
+        struct Screen
+        {
+            std::int32_t width;
+            std::int32_t height;
+            std::uint8_t unused[0x10];
+            std::int32_t pixelStep;
+            std::int32_t rowStep;
+            std::uint8_t unusedToo[0x18];
+            std::uint8_t* pixels;
+            std::uint8_t rest[0x28];
+        };
+        static_assert(sizeof(Screen) == 0x68);
+
+        struct LayerFormat
+        {
+            int registers;
+            int colorLookup;
+            int spriteColorLookup;
+            int spriteList;
+            std::uint16_t roomMaps;
+            std::uint16_t codeBlocks;
+            std::uint16_t attributeBlocks;
+            int positionInRam;
+        };
+
+        constexpr std::array<LayerFormat, layerCount> formats{ {
+            { 0x3A0, 0x7B0, 0x5B0, 0x10, 0xFB9D, 0x6EE2, 0x7025, 0x1E68 },
+            { 0x3A8, 0x17B0, 0x15B0, 0x150, 0xFCD2, 0x61AA, 0x6B50, 0x1E6E },
+        } };
+
+        struct Tile
+        {
+            std::uint8_t code = 0;
+            std::uint8_t attributes = 0;
+
+            bool operator==(const Tile&) const = default;
+        };
+
+        struct RoomMap
+        {
+            int rows = 0;
+            int columns = 0;
+            const std::uint8_t* pages = nullptr;
+        };
+
+        struct Position
+        {
+            int x = 0;
+            int y = 0;
+        };
+
+        struct Stage
+        {
+            int map = 0;
+            int bank = 0;
+        };
+
+        constexpr std::array<Stage, 9> stages{ { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 3, 3 }, { 4, 4 }, { 5, 5 }, { 6, 5 }, { 7, 1 }, { 8, 0 } } };
+
+        const std::uint8_t* bankedRom = nullptr;
+        const std::uint8_t* fixedRom = nullptr;
+        const std::uint8_t* workRam = nullptr;
+        std::array<const std::uint8_t*, layerCount> graphics{};
+
+        int viewWidth = stockWidth;
+        std::optional<Stage> stage;
+        std::array<RoomMap, layerCount> maps;
+        std::array<std::vector<std::optional<Tile>>, layerCount> seenTiles;
+        std::array<Position, layerCount> positions;
+        std::array<Position, layerCount> levelPositions;
+        std::vector<bool> visitedRows;
+        std::vector<bool> isJoinedWithNext;
+        std::array<std::array<bool, pageTiles>, layerCount> isEffectRow;
+
+        SafetyHookInline frameHook;
+        SafetyHookInline drawBackLayerHook;
+        SafetyHookInline drawFrontLayerHook;
+        SafetyHookInline drawSpritesHook;
+        SafetyHookMid screenSizeHook;
+        SafetyHookMid clipSizeHook;
+
+        template <typename Value>
+        Value Read(const std::uint8_t* data, std::ptrdiff_t offset)
+        {
+            Value value;
+            std::memcpy(&value, data + offset, sizeof(value));
+            return value;
+        }
+
+        int Margin()
+        {
+            return (viewWidth - stockWidth) / 2;
+        }
+
+        int BigEndian(const std::uint8_t* data)
+        {
+            return data[0] << 8 | data[1];
+        }
+
+        const std::uint8_t* InBank(int bank, int address)
+        {
+            return bankedRom + bank * romBankSize + (address & (romBankSize - 1));
+        }
+
+        const std::uint8_t* InRam(int address)
+        {
+            constexpr int ramAddress = 0x700;
+            return workRam + address - ramAddress;
+        }
+
+        int TargetInBank(int bank, int address)
+        {
+            return BigEndian(InBank(bank, address));
+        }
+
+        RoomMap FindMap(int layer, int index)
+        {
+            const auto* const pointer = fixedRom + formats[layer].roomMaps - fixedAddress + index * 2;
+            const auto* const map = fixedRom + BigEndian(pointer) - fixedAddress;
+            const int uncountedColumns = map[0] == 1 ? 1 : 0;
+            return { map[0], map[1] + uncountedColumns, map + 2 };
+        }
+
+        std::uint8_t BlockEntry(int table, int block, int entry)
+        {
+            constexpr int headerSize = 1;
+            return *InBank(blockBank, TargetInBank(blockBank, table + block * 2) + headerSize + entry);
+        }
+
+        Tile StageTile(int bank, int layer, int page, int column, int row)
+        {
+            constexpr int layerHeaderSize = 4;
+            constexpr int cellSize = 3;
+            const int header = bankedAddress + layer * layerHeaderSize;
+            const int pageList = TargetInBank(bank, TargetInBank(bank, header));
+            const int cells = TargetInBank(bank, TargetInBank(bank, header + 2));
+            const int blocks = TargetInBank(bank, pageList + page * 2);
+            const int cell = *InBank(bank, blocks + column / blockTiles * blocksPerPage + row / blockTiles);
+            const auto* const entry = InBank(bank, cells + cell * cellSize);
+            const int position = row % blockTiles * blockTiles + column % blockTiles;
+            return { BlockEntry(formats[layer].codeBlocks, entry[0], position),
+                     BlockEntry(formats[layer].attributeBlocks, entry[1], position) };
+        }
+
+        std::optional<Tile> MapTile(const RoomMap& map, int bank, int layer, int column, int row)
+        {
+            if (column < 0 || row < 0 || column >= map.columns * pageTiles || row >= map.rows * pageTiles)
+                return std::nullopt;
+            const int page = map.pages[row / pageTiles * map.columns + column / pageTiles];
+            return StageTile(bank, layer, page, column % pageTiles, row % pageTiles);
+        }
+
+        Tile LoadedTile(const std::uint8_t* video, int layer, int column, int row)
+        {
+            constexpr int secondPage = 0x800;
+            constexpr int codes = 0x400;
+            const auto* const tiles = Read<const std::uint8_t*>(video, layer * sizeof(void*));
+            const auto* const tile = tiles + (column & pageTiles ? secondPage : 0) + row % pageTiles * pageTiles + column % pageTiles;
+            return { tile[codes], tile[0] };
+        }
+
+        Position PositionInRam(int layer)
+        {
+            constexpr int verticalOffset = 3;
+            const int address = formats[layer].positionInRam;
+            return { BigEndian(InRam(address)), BigEndian(InRam(address + verticalOffset)) };
+        }
+
+        Position FindPosition(const std::uint8_t* video, int layer)
+        {
+            constexpr int firstLine = 16;
+            constexpr int wrapWidth = 512;
+            const auto* const registers = video + formats[layer].registers;
+            const int scrollX = registers[0] | (registers[1] & 1) << 8;
+            const int scrollY = registers[2] + firstLine;
+            const auto [x, y] = PositionInRam(layer);
+            const auto nearest = [](int position, int scroll, int wrap) {
+                return position + ((scroll - position + wrap / 2) & (wrap - 1)) - wrap / 2;
+            };
+            return { nearest(x, scrollX, wrapWidth), nearest(y, scrollY, pageSize) };
+        }
+
+        template <typename Visit>
+        void VisitVisibleTiles(const Position& position, Visit visit)
+        {
+            const int firstColumn = (position.x + tileSize - 1) / tileSize;
+            const int firstRow = (position.y + tileSize - 1) / tileSize;
+            for (int row = firstRow; row < (position.y + stockHeight) / tileSize; ++row)
+                for (int column = firstColumn; column < (position.x + stockWidth) / tileSize; ++column)
+                    visit(column, row);
+        }
+
+        bool IsShown(const std::uint8_t* video, Stage candidate)
+        {
+            constexpr int layer = 1;
+            constexpr float neededShare = 0.6f;
+            const RoomMap map = FindMap(layer, candidate.map);
+            int matching = 0;
+            int compared = 0;
+            VisitVisibleTiles(positions[layer], [&](int column, int row) {
+                ++compared;
+                matching += MapTile(map, candidate.bank, layer, column, row) == LoadedTile(video, layer, column, row);
+            });
+            return matching > compared * neededShare;
+        }
+
+        std::vector<Tile> PageTiles(int page)
+        {
+            constexpr int layer = 1;
+            std::vector<Tile> tiles;
+            for (int row = 0; row < stockHeight / tileSize; ++row)
+                for (int column = 0; column < pageTiles; ++column)
+                    tiles.push_back(StageTile(stage->bank, layer, page, column, row));
+            return tiles;
+        }
+
+        float SharedPart(const std::vector<Tile>& tiles, const std::vector<Tile>& others)
+        {
+            std::array<bool, 0x10000> isUsed{};
+            for (const Tile& tile : others)
+                isUsed[tile.code | tile.attributes << 8] = true;
+            const auto shared = std::ranges::count_if(tiles, [&](Tile tile) { return isUsed[tile.code | tile.attributes << 8]; });
+            return static_cast<float>(shared) / static_cast<float>(tiles.size());
+        }
+
+        void FindJoinedPages()
+        {
+            constexpr float neededShare = 0.22f;
+            const RoomMap& map = maps[1];
+            isJoinedWithNext.assign(map.rows * map.columns, false);
+            for (int page = 0; page + 1 < map.rows * map.columns; ++page)
+            {
+                const bool isLastColumn = (page + 1) % map.columns == 0;
+                if (isLastColumn || map.pages[page + 1] == 0)
+                    continue;
+                const std::vector<Tile> left = PageTiles(map.pages[page]);
+                const std::vector<Tile> right = PageTiles(map.pages[page + 1]);
+                isJoinedWithNext[page] = std::min(SharedPart(left, right), SharedPart(right, left)) >= neededShare;
+            }
+        }
+
+        void EnterStage(Stage found)
+        {
+            stage = found;
+            for (int layer = 0; layer < layerCount; ++layer)
+            {
+                maps[layer] = FindMap(layer, found.map);
+                seenTiles[layer].assign(maps[layer].rows * maps[layer].columns * pageTiles * pageTiles, std::nullopt);
+            }
+            visitedRows.assign(maps[1].rows * pageTiles * maps[1].columns, false);
+            FindJoinedPages();
+        }
+
+        int SegmentEnd()
+        {
+            constexpr int segmentEndInRam = 0x1E92;
+            return BigEndian(InRam(segmentEndInRam));
+        }
+
+        bool IsHeadingSideways(const Position& previous)
+        {
+            static int lastEnd = 0;
+            static bool isSideways = true;
+            const int end = SegmentEnd();
+            if (std::exchange(lastEnd, end) != end || positions[1].y != previous.y)
+                isSideways = false;
+            if (positions[1].x != previous.x)
+                isSideways = true;
+            return isSideways;
+        }
+
+        void MarkVisitedRows(bool isSideways)
+        {
+            const RoomMap& map = maps[1];
+            const Position& position = positions[1];
+            const int end = SegmentEnd();
+            const bool hasEnd = isSideways && end < map.columns * pageSize;
+            const int left = hasEnd ? std::min(position.x, end) : position.x;
+            const int right = (hasEnd ? std::max(position.x, end) : position.x) + stockWidth - 1;
+            const int lastRow = std::min((position.y + stockHeight - 1) / tileSize, map.rows * pageTiles - 1);
+            for (int row = std::max(position.y / tileSize, 0); row <= lastRow; ++row)
+                for (int column = std::max(left / pageSize, 0); column <= std::min(right / pageSize, map.columns - 1); ++column)
+                    visitedRows[row * map.columns + column] = true;
+        }
+
+        bool IsVisited(int column, int tileRow)
+        {
+            const RoomMap& map = maps[1];
+            return column >= 0 && tileRow >= 0 && column < map.columns && tileRow < map.rows * pageTiles &&
+                   visitedRows[tileRow * map.columns + column];
+        }
+
+        struct TileColumns
+        {
+            int first;
+            int end;
+        };
+
+        TileColumns SectionAround(const Position& position, int tileRow)
+        {
+            const int row = std::clamp(tileRow / pageTiles, 0, maps[1].rows - 1);
+            const int middle = (position.x + stockWidth / 2) / pageSize;
+            int first = middle;
+            int last = middle;
+            const auto isJoined = [row](int column) {
+                return column >= 0 && column + 1 < maps[1].columns && isJoinedWithNext[row * maps[1].columns + column];
+            };
+            while (IsVisited(first - 1, tileRow) || isJoined(first - 1))
+                --first;
+            while (IsVisited(last + 1, tileRow) || isJoined(last))
+                ++last;
+            return { first * pageTiles, (last + 1) * pageTiles };
+        }
+
+        struct SectionColumn
+        {
+            int column;
+            bool isMirrored;
+        };
+
+        std::optional<SectionColumn> InSection(const TileColumns& section, int column, bool canMirror)
+        {
+            bool isMirrored = false;
+            while (column < section.first || column >= section.end)
+            {
+                if (!canMirror)
+                    return std::nullopt;
+                column = (column < section.first ? section.first : section.end) * 2 - 1 - column;
+                isMirrored = !isMirrored;
+            }
+            return SectionColumn{ column, isMirrored };
+        }
+
+        std::optional<Tile> TileAt(int layer, int column, int row)
+        {
+            const RoomMap& map = maps[layer];
+            if (row < 0 || column < 0 || column >= map.columns * pageTiles || row >= map.rows * pageTiles)
+                return std::nullopt;
+            const auto& seen = seenTiles[layer][row * map.columns * pageTiles + column];
+            return seen ? seen : MapTile(map, stage->bank, layer, column, row);
+        }
+
+        void FindEffectRows(const std::uint8_t* video)
+        {
+            constexpr float neededShare = 0.5f;
+            for (int layer = 0; layer < layerCount; ++layer)
+            {
+                std::array<int, pageTiles> matching{};
+                std::array<int, pageTiles> compared{};
+                VisitVisibleTiles(positions[layer], [&](int column, int row) {
+                    ++compared[row & (pageTiles - 1)];
+                    matching[row & (pageTiles - 1)] += TileAt(layer, column, row) == LoadedTile(video, layer, column, row);
+                });
+                for (int row = 0; row < pageTiles; ++row)
+                    isEffectRow[layer][row] = matching[row] < compared[row] * neededShare;
+            }
+        }
+
+        bool HasEffect(int layer)
+        {
+            return std::ranges::contains(isEffectRow[layer], true);
+        }
+
+        void FindLevelPositions()
+        {
+            for (int layer = 0; layer < layerCount; ++layer)
+            {
+                const int other = 1 - layer;
+                levelPositions[layer] = positions[layer];
+                if (!HasEffect(layer) || HasEffect(other))
+                    continue;
+                const Position own = PositionInRam(layer);
+                const Position others = PositionInRam(other);
+                levelPositions[layer] = { own.x + positions[other].x - others.x, own.y + positions[other].y - others.y };
+            }
+        }
+
+        void RememberVisibleTiles(const std::uint8_t* video)
+        {
+            for (int layer = 0; layer < layerCount; ++layer)
+                VisitVisibleTiles(positions[layer], [&](int column, int row) {
+                    const RoomMap& map = maps[layer];
+                    if (column >= 0 && row >= 0 && column < map.columns * pageTiles && row < map.rows * pageTiles &&
+                        !isEffectRow[layer][row & (pageTiles - 1)])
+                        seenTiles[layer][row * map.columns * pageTiles + column] = LoadedTile(video, layer, column, row);
+                });
+        }
+
+        void FollowStage(const std::uint8_t* video)
+        {
+            constexpr int longestStep = 32;
+            const Position previous = positions[1];
+            for (int layer = 0; layer < layerCount; ++layer)
+                positions[layer] = FindPosition(video, layer);
+            const bool hasJumped = std::abs(positions[1].x - previous.x) > longestStep ||
+                                   std::abs(positions[1].y - previous.y) > longestStep;
+            if (!stage || !IsShown(video, *stage))
+            {
+                stage.reset();
+                const auto found = std::ranges::find_if(stages, [video](Stage candidate) { return IsShown(video, candidate); });
+                if (found == stages.end())
+                    return;
+                EnterStage(*found);
+            }
+            else if (hasJumped)
+                EnterStage(*stage);
+            MarkVisitedRows(IsHeadingSideways(previous));
+            FindEffectRows(video);
+            FindLevelPositions();
+            RememberVisibleTiles(video);
+        }
+
+        std::uint32_t* PixelAt(const Screen& screen, int x, int y)
+        {
+            return reinterpret_cast<std::uint32_t*>(screen.pixels + static_cast<std::ptrdiff_t>(y) * screen.rowStep +
+                                                    static_cast<std::ptrdiff_t>(x + Margin()) * screen.pixelStep);
+        }
+
+        int GraphicsPixel(int layer, int tile, int x, int y)
+        {
+            constexpr int tileBytes = 32;
+            constexpr int rowBytes = 4;
+            const std::uint8_t pair = graphics[layer][tile * tileBytes + y * rowBytes + (x / 2 ^ 1)];
+            return x % 2 == 0 ? pair >> 4 : pair & 15;
+        }
+
+        int GraphicsTile(const std::uint8_t* video, int layer, Tile tile)
+        {
+            constexpr int bankOffset = 0x25B0;
+            constexpr int highBank = 0x2000;
+            const auto* const registers = video + formats[layer].registers;
+            const int order = registers[5];
+            const int attributes = tile.attributes;
+            int number = tile.code | (attributes & 0x80) << 1;
+            for (int bit = 0; bit < 4; ++bit)
+                if (attributes >> (3 + (order >> bit * 2 & 3)) & 1)
+                    number |= 0x200 << bit;
+            number |= (registers[3] & 1) * highBank;
+            if (layer == 1)
+                number += (Read<std::int32_t>(video, bankOffset) & 2) * highBank;
+            return number;
+        }
+
+        const std::uint16_t* ColorLookup(const std::uint8_t* video, int layer, int offset, int bankShift)
+        {
+            constexpr int colorBankMask = 0x30;
+            const int bank = video[formats[layer].registers + 6] & colorBankMask;
+            return reinterpret_cast<const std::uint16_t*>(video + offset + (bank << bankShift));
+        }
+
+        void DrawTile(const Screen& screen, const std::uint8_t* video, int layer, Tile tile, bool isMirrored, int left, int top,
+                      int first, int end)
+        {
+            constexpr int palette = 0x3B0;
+            constexpr int colorsPerTile = 16;
+            const auto* const lookup =
+                ColorLookup(video, layer, formats[layer].colorLookup, 6) + (tile.attributes & 7) * colorsPerTile;
+            const auto* const colors = reinterpret_cast<const std::uint32_t*>(video + palette);
+            const int number = GraphicsTile(video, layer, tile);
+            for (int y = std::max(0, -top); y < std::min(tileSize, stockHeight - top); ++y)
+                for (int x = std::max(0, first - left); x < std::min(tileSize, end - left); ++x)
+                    if (const int pixel = GraphicsPixel(layer, number, isMirrored ? tileSize - 1 - x : x, y))
+                        *PixelAt(screen, left + x, top + y) = colors[lookup[pixel]];
+        }
+
+        template <typename Draw>
+        void ForEachSide(Draw draw)
+        {
+            draw(-Margin(), 0);
+            draw(stockWidth, stockWidth + Margin());
+        }
+
+        template <typename Draw>
+        void ForEachSideTile(const Position& position, Draw draw)
+        {
+            const auto floorToTile = [](int value) { return value >> 3; };
+            for (int row = floorToTile(position.y); row <= floorToTile(position.y + stockHeight - 1); ++row)
+                ForEachSide([&](int first, int end) {
+                    for (int column = floorToTile(position.x + first); column <= floorToTile(position.x + end - 1); ++column)
+                        draw(column, row, first, end);
+                });
+        }
+
+        void DrawLevelSides(const Screen& screen, const std::uint8_t* video, int layer)
+        {
+            const Position& position = levelPositions[layer];
+            const bool canMirror = Settings::Get().isLevelMirrored;
+            ForEachSideTile(position, [&](int column, int row, int first, int end) {
+                const auto source = InSection(SectionAround(positions[1], row), column, canMirror);
+                if (!source)
+                    return;
+                if (const auto tile = TileAt(layer, source->column, row))
+                    DrawTile(screen, video, layer, *tile, source->isMirrored, column * tileSize - position.x,
+                             row * tileSize - position.y, first, end);
+            });
+        }
+
+        void DrawEffectSides(const Screen& screen, const std::uint8_t* video, int layer)
+        {
+            const Position& position = positions[layer];
+            const int firstShown = position.x / tileSize;
+            ForEachSideTile(position, [&](int column, int row, int first, int end) {
+                const int loadedRow = row & (pageTiles - 1);
+                if (!isEffectRow[layer][loadedRow])
+                    return;
+                const int repeated = firstShown + ((column - firstShown) & (pageTiles - 1));
+                DrawTile(screen, video, layer, LoadedTile(video, layer, repeated, loadedRow), false, column * tileSize - position.x,
+                         row * tileSize - position.y, first, end);
+            });
+        }
+
+        struct Sprite
+        {
+            int x;
+            int y;
+            int columns;
+            int rows;
+            int tile;
+            int color;
+            bool isMirrored;
+            bool isFlipped;
+        };
+
+        Sprite ParseSprite(const std::uint8_t* entry, int bank)
+        {
+            constexpr std::array<int, 8> columns{ 2, 2, 1, 1, 4, 1, 1, 1 };
+            constexpr std::array<int, 8> rows{ 2, 1, 2, 1, 4, 1, 1, 1 };
+            constexpr std::array<int, 8> unusedBits{ 3, 1, 2, 0, 3, 0, 0, 0 };
+            constexpr int firstNegativeLine = 0xF0;
+            constexpr int firstLine = 16;
+            const int size = entry[4] >> 1 & 7;
+            const int number = ((entry[1] & 3) << 4 | (entry[4] & 0xC0)) << 4 | entry[0];
+            const int tile = (number << 2 | (entry[1] >> 2 & 3)) & ~unusedBits[size];
+            return { .x = entry[3] - (entry[4] & 1) * 256,
+                     .y = entry[2] - (entry[2] >= firstNegativeLine ? 256 : 0) - firstLine,
+                     .columns = columns[size],
+                     .rows = rows[size],
+                     .tile = tile | bank,
+                     .color = entry[1] & 0xF0,
+                     .isMirrored = (entry[4] & 0x10) != 0,
+                     .isFlipped = (entry[4] & 0x20) != 0 };
+        }
+
+        void DrawSprite(const Screen& screen, const std::uint8_t* video, int layer, const Sprite& sprite, int left, int first, int end)
+        {
+            constexpr int palette = 0x3B0;
+            constexpr std::array<int, 16> tileOrder{ 0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15 };
+            const auto* const lookup = ColorLookup(video, layer, formats[layer].spriteColorLookup, 6) + sprite.color;
+            const auto* const colors = reinterpret_cast<const std::uint32_t*>(video + palette);
+            const int width = sprite.columns * tileSize;
+            const int height = sprite.rows * tileSize;
+            for (int y = std::max(0, -sprite.y); y < std::min(height, stockHeight - sprite.y); ++y)
+                for (int x = std::max(0, first - left); x < std::min(width, end - left); ++x)
+                {
+                    const int sourceX = sprite.isMirrored ? width - 1 - x : x;
+                    const int sourceY = sprite.isFlipped ? height - 1 - y : y;
+                    const int tile = sprite.tile + tileOrder[sourceY / tileSize * 4 + sourceX / tileSize];
+                    if (const int pixel = GraphicsPixel(layer, tile, sourceX % tileSize, sourceY % tileSize))
+                        *PixelAt(screen, left + x, sprite.y + y) = colors[lookup[pixel]];
+                }
+        }
+
+        struct SpriteRecord
+        {
+            int x;
+            int y;
+            int tile;
+            int attributes;
+            bool isHero;
+        };
+
+        std::array<std::vector<SpriteRecord>, 2> spriteRecords;
+
+        void AddRecords(int first, int end, int size, bool areHero)
+        {
+            for (int address = first; address < end; address += size)
+            {
+                const auto* const record = InRam(address);
+                if (record[0] != 0)
+                    spriteRecords[0].push_back({ record[4] - (record[1] & 1) * 256, record[6], record[14] | record[15] << 8,
+                                                 record[1], areHero });
+            }
+        }
+
+        void ReadSpriteRecords()
+        {
+            std::swap(spriteRecords[0], spriteRecords[1]);
+            spriteRecords[0].clear();
+            AddRecords(0x1000, 0x1140, 0x20, true);
+            AddRecords(0x14A0, 0x1800, 0x10, false);
+        }
+
+        int Distance(int first, int second, int wrap)
+        {
+            return std::abs(((first - second + wrap / 2) & (wrap - 1)) - wrap / 2);
+        }
+
+        bool IsOutside(const std::uint8_t* entry)
+        {
+            constexpr float worstMatch = 45.0f;
+            constexpr int tallestObject = 56;
+            constexpr int shapeAttributes = 0x3E;
+            constexpr int wrapWidth = 512;
+            const int x = entry[3] - (entry[4] & 1) * 256;
+            const int tile = entry[0] | entry[1] << 8;
+            float best = worstMatch;
+            bool isOutside = false;
+            for (const auto& records : spriteRecords)
+                for (const SpriteRecord& record : records)
+                {
+                    const int height = Distance(record.y, entry[2], 256);
+                    if (height > tallestObject)
+                        continue;
+                    const int tiles = std::abs(record.tile - tile);
+                    const float mismatch = (tiles <= 15 ? 0.0f : tiles <= 64 ? 14.0f : 26.0f) +
+                                           (((record.attributes ^ entry[4]) & shapeAttributes) != 0 ? 8.0f : 0.0f) + height * 0.5f;
+                    for (const bool isHidden : { false, true })
+                    {
+                        const int distance = Distance(record.x, x + (isHidden ? 256 : 0), wrapWidth);
+                        if (const float match = mismatch + distance * 0.7f; match < best)
+                        {
+                            best = match;
+                            isOutside = !isHidden && !record.isHero;
+                        }
+                    }
+                }
+            return isOutside;
+        }
+
+        bool ReachesSides(const std::uint8_t* entry)
+        {
+            constexpr int widestSprite = 32;
+            return (entry[4] & 1) == 0 && entry[3] > stockWidth - widestSprite;
+        }
+
+        void DrawSpriteSides(const Screen& screen, const std::uint8_t* video, int layer)
+        {
+            constexpr int spriteCount = 64;
+            constexpr int spriteSize = 5;
+            constexpr int wrapWidth = 512;
+            constexpr int leftmostSprite = -128;
+            constexpr int bankOffset = 0x25B0;
+            constexpr int bankShift = 14;
+            const int bank = layer == 0 ? (Read<std::int32_t>(video, bankOffset) & 1) << bankShift : 0;
+            for (int i = 0; i < spriteCount; ++i)
+            {
+                const auto* const entry = video + formats[layer].spriteList + i * spriteSize;
+                if (!ReachesSides(entry) && !IsOutside(entry))
+                    continue;
+                const Sprite sprite = ParseSprite(entry, bank);
+                const int left = sprite.x < leftmostSprite ? sprite.x + wrapWidth : sprite.x;
+                ForEachSide([&](int first, int end) { DrawSprite(screen, video, layer, sprite, left, first, end); });
+            }
+        }
+
+        Screen StockPart(const Screen& screen)
+        {
+            Screen part = screen;
+            part.width = stockWidth;
+            part.pixels += static_cast<std::ptrdiff_t>(Margin()) * screen.pixelStep;
+            return part;
+        }
+
+        bool IsWide(const Screen* screen)
+        {
+            return screen->width == viewWidth && viewWidth > stockWidth && screen->pixelStep == sizeof(std::uint32_t) && screen->pixels;
+        }
+
+        void ClearSides(const Screen& screen)
+        {
+            constexpr std::uint32_t black = 0;
+            for (int y = 0; y < stockHeight; ++y)
+                ForEachSide([&](int first, int end) { std::fill(PixelAt(screen, first, y), PixelAt(screen, first, y) + (end - first), black); });
+        }
+
+        void DrawLayer(SafetyHookInline& hook, const std::uint8_t* video, Screen* screen, int layer)
+        {
+            if (!IsWide(screen))
+                return hook.unsafe_call<void>(video, screen);
+            if (layer == 1)
+            {
+                ClearSides(*screen);
+                FollowStage(video);
+                ReadSpriteRecords();
+            }
+            Screen part = StockPart(*screen);
+            hook.unsafe_call<void>(video, &part);
+            if (stage)
+            {
+                DrawLevelSides(*screen, video, layer);
+                DrawEffectSides(*screen, video, layer);
+            }
+        }
+
+        void OnDrawFrontLayer(const std::uint8_t* video, Screen* screen)
+        {
+            DrawLayer(drawFrontLayerHook, video, screen, 0);
+        }
+
+        void OnDrawBackLayer(const std::uint8_t* video, Screen* screen)
+        {
+            DrawLayer(drawBackLayerHook, video, screen, 1);
+        }
+
+        void OnDrawSprites(const std::uint8_t* video, Screen* screen, int layer)
+        {
+            if (!IsWide(screen))
+                return drawSpritesHook.unsafe_call<void>(video, screen, layer);
+            Screen part = StockPart(*screen);
+            drawSpritesHook.unsafe_call<void>(video, &part, layer);
+            if (stage)
+                DrawSpriteSides(*screen, video, layer);
+        }
+
+        void OnFrame(std::uint8_t* machine)
+        {
+            constexpr int memoryOffset = 0x1C0;
+            constexpr int areaOffset = 0x40;
+            constexpr int areaSize = 24;
+            constexpr int fixedRomArea = 1;
+            constexpr int workRamArea = 3;
+            const auto* const memory = Read<const std::uint8_t*>(machine, memoryOffset);
+            fixedRom = Read<const std::uint8_t*>(memory, areaOffset + fixedRomArea * areaSize);
+            workRam = Read<const std::uint8_t*>(memory, areaOffset + workRamArea * areaSize);
+            frameHook.unsafe_call<void>(machine);
+        }
+
+        int WantedWidth()
+        {
+            if (!Settings::Get().isHauntedCastleWide)
+                return stockWidth;
+            constexpr float columnStep = 4.0f;
+            const RECT window = GameWindow::TargetRect();
+            const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
+            return std::max(stockWidth, static_cast<int>(std::ceil(stockHeight * aspect / columnStep) * columnStep));
+        }
+
+        void OnScreenSize(SafetyHookContext& context)
+        {
+            viewWidth = WantedWidth();
+            stage.reset();
+            context.rcx = viewWidth;
+            SPDLOG_INFO("Arcade screen {}x{}.", viewWidth, stockHeight);
+        }
+
+        void OnClipSize(SafetyHookContext& context)
+        {
+            context.r9 = viewWidth;
+        }
+
+        void Remove()
+        {
+            frameHook = {};
+            drawBackLayerHook = {};
+            drawFrontLayerHook = {};
+            drawSpritesHook = {};
+            screenSizeHook = {};
+            clipSizeHook = {};
+            stage.reset();
+        }
+
+        void Install(std::uint8_t* game)
+        {
+            constexpr int screenSizeOffset = 7;
+            constexpr int clipSizeOffset = 6;
+            constexpr int secondLoadOffset = 7;
+            constexpr int bankLoadOffset = 4;
+            const auto find = [game](const char* name, const char* code) { return GameCode::FindOnlyMatch(game, name, code); };
+            auto* const frame = find("Arcade frame", "40 53 48 83 EC 20 48 8B 81 B8 01 00 00");
+            auto* const frontLayer = find("Arcade front layer", "48 89 54 24 10 48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 58 48 8B 39");
+            auto* const backLayer = find("Arcade back layer", "48 89 54 24 10 48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 58 48 8B 79 08");
+            auto* const sprites = find("Arcade sprites", "48 89 54 24 10 53 55");
+            auto* const screenSize = find("Arcade screen size", "8D 4A 20 45 8D 41 09 FF 15 ? ? ? ?");
+            auto* const clipSize = find("Arcade clip size", "41 B9 00 01 00 00 C7 44 24 20 E0 00 00 00 45 33 C0");
+            const auto* const graphicsLoad = find("Arcade graphics", "48 8D 0D ? ? ? ? 48 8D 05 ? ? ? ? 48 0F 45 C1");
+            const auto* const bankSwitch = find("Arcade bank switch", "41 83 E0 1F 48 8D 05 ? ? ? ? 44 89 81 20 02 00 00");
+            if (!frame || !frontLayer || !backLayer || !sprites || !screenSize || !clipSize || !graphicsLoad || !bankSwitch)
+            {
+                SPDLOG_ERROR("Unknown build of Haunted Castle, it keeps its original shape.");
+                return;
+            }
+            graphics = { GameCode::AddressLoadedBy(graphicsLoad + secondLoadOffset), GameCode::AddressLoadedBy(graphicsLoad) };
+            bankedRom = GameCode::AddressLoadedBy(bankSwitch + bankLoadOffset);
+            const bool areDrawsHooked = InstallHook(frameHook, frame, OnFrame, "arcade frame") &&
+                                        InstallHook(drawFrontLayerHook, frontLayer, OnDrawFrontLayer, "arcade front layer") &&
+                                        InstallHook(drawBackLayerHook, backLayer, OnDrawBackLayer, "arcade back layer") &&
+                                        InstallHook(drawSpritesHook, sprites, OnDrawSprites, "arcade sprites");
+            if (!areDrawsHooked)
+                return Remove();
+            screenSizeHook = safetyhook::create_mid(screenSize + screenSizeOffset, OnScreenSize);
+            clipSizeHook = safetyhook::create_mid(clipSize + clipSizeOffset, OnClipSize);
+        }
+    }
+}
+
+namespace RemakeView
+{
+    namespace
+    {
+        constexpr float stockWidth = 426.0f;
+        constexpr float stockHeight = 240.0f;
+
+        struct Point
+        {
+            float x;
+            float y;
+        };
+
+        std::atomic<float> viewWidth = stockWidth;
+        std::atomic<bool> isActive = false;
+        bool isLayerMirrored = false;
+        bool isTileMirrored = false;
+
+        SafetyHookInline drawTilesHook;
+        SafetyHookInline cameraRangeHook;
+        SafetyHookInline drawCameraHook;
+        SafetyHookInline updateSkyHook;
+        SafetyHookInline drawMotionsHook;
+        const std::uint8_t* engine = nullptr;
+        std::uint8_t* const* renderer = nullptr;
+
+        using Rectangle = std::array<float, 4>;
+        void (*setClip)(std::uint8_t* renderer, const Rectangle* clip) = nullptr;
+
+        struct SkyLayer
+        {
+            const void* layer;
+            const void* map;
+
+            auto operator<=>(const SkyLayer&) const = default;
+        };
+
+        std::set<SkyLayer> skyLayers;
+        SafetyHookInline isBoxNearHook;
+        std::array<SafetyHookInline, 2> isCircleNearHooks;
+        SafetyHookMid tileNumberHook;
+        SafetyHookMid tileFlipHook;
+        SafetyHookMid areaRightHook;
+        SafetyHookMid areaLeftHook;
+        SafetyHookMid wakeLeftHook;
+        SafetyHookMid wakeRightHook;
+
+        bool IsScreenSize(std::array<float, 2> size)
+        {
+            return size == std::array<float, 2>{ stockWidth, stockHeight };
+        }
+
+        float WantedWidth()
+        {
+            if (!Settings::Get().isHauntedCastleWide)
+                return stockWidth;
+            const RECT window = GameWindow::TargetRect();
+            const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
+            constexpr float narrowestWidth = 320.0f;
+            return std::max(narrowestWidth, std::ceil(stockHeight * aspect / 2.0f) * 2.0f);
+        }
+
+        float HiddenAtEachSide()
+        {
+            return std::max(0.0f, (stockWidth - viewWidth) / 2.0f);
+        }
+
+        float ShownAtEachSide()
+        {
+            return isActive ? std::max(0.0f, (viewWidth - stockWidth) / 2.0f) : 0.0f;
+        }
+
+        void OnDrawTiles(std::uint8_t* layer, int pass)
+        {
+            constexpr int repeatsOffset = 0x1D8;
+            const std::uint8_t repeats = layer[repeatsOffset];
+            isLayerMirrored = isActive && repeats == 0 && Settings::Get().isLevelMirrored;
+            if (isLayerMirrored)
+                layer[repeatsOffset] = 1;
+            drawTilesHook.unsafe_call<void>(layer, pass);
+            layer[repeatsOffset] = repeats;
+            isLayerMirrored = false;
+        }
+
+        void OnTileNumber(SafetyHookContext& context)
+        {
+            const auto columns = static_cast<int>(context.rcx);
+            const auto repetition = static_cast<int>(context.r8);
+            const auto column = static_cast<int>(context.rdx);
+            isTileMirrored = isLayerMirrored && repetition % 2 != 0;
+            if (isTileMirrored)
+                context.r9 = static_cast<std::uint32_t>(static_cast<int>(context.r9) + columns - 1 - 2 * column);
+        }
+
+        void OnTileFlip(SafetyHookContext& context)
+        {
+            constexpr std::uint32_t horizontalFlip = 1;
+            if (isTileMirrored)
+                context.r8 ^= horizontalFlip;
+        }
+
+        const std::uint8_t* CurrentMap()
+        {
+            constexpr int mapOffset = 0x318;
+            return engine ? *reinterpret_cast<const std::uint8_t* const*>(engine + mapOffset) : nullptr;
+        }
+
+        void OnUpdateSky(std::uint8_t* sky)
+        {
+            constexpr int motionOffset = 0x30;
+            constexpr int ownerOffset = 0x8;
+            constexpr int layerOffset = 0x28;
+            const auto* const motion = *reinterpret_cast<const std::uint8_t**>(sky + motionOffset);
+            if (motion)
+                skyLayers.insert({ *reinterpret_cast<const std::uint8_t* const*>(motion + ownerOffset) - layerOffset, CurrentMap() });
+            updateSkyHook.unsafe_call<void>(sky);
+        }
+
+        void DrawAndKeepMotions(std::uint8_t* layer, int pass)
+        {
+            constexpr int countOffset = 0x88;
+            auto& count = *reinterpret_cast<std::uint64_t*>(layer + countOffset);
+            const std::uint64_t original = count;
+            drawMotionsHook.unsafe_call<void>(layer, pass);
+            count = original;
+        }
+
+        void DrawMirroredPart(std::uint8_t* layer, int pass, float edge, const Rectangle& clip)
+        {
+            constexpr int matrixEndOffset = 0x78;
+            constexpr int matrixSize = 12;
+            constexpr int horizontalOffset = 3;
+            float* const matrix = *reinterpret_cast<float**>(*renderer + matrixEndOffset) - matrixSize;
+            const std::array<float, 4> row{ matrix[0], matrix[1], matrix[2], matrix[horizontalOffset] };
+            for (int i = 0; i < horizontalOffset; ++i)
+                matrix[i] = -row[i];
+            matrix[horizontalOffset] = 2.0f * edge - row[horizontalOffset];
+            setClip(*renderer, &clip);
+            DrawAndKeepMotions(layer, pass);
+            std::ranges::copy(row, matrix);
+        }
+
+        void OnDrawMotions(std::uint8_t* layer, int pass)
+        {
+            constexpr float skyHalfWidth = 216.0f;
+            constexpr int clipOffset = 0xC0;
+            const float half = viewWidth / 2.0f;
+            if (!isActive || half <= skyHalfWidth || !Settings::Get().isLevelMirrored || !skyLayers.contains({ layer, CurrentMap() }))
+                return drawMotionsHook.unsafe_call<void>(layer, pass);
+            const Rectangle clip = *reinterpret_cast<const Rectangle*>(*renderer + clipOffset);
+            const float left = half - skyHalfWidth;
+            const float right = half + skyHalfWidth;
+            DrawMirroredPart(layer, pass, -skyHalfWidth, { clip[0], clip[1], left, clip[3] });
+            DrawMirroredPart(layer, pass, skyHalfWidth, { right, clip[1], clip[2], clip[3] });
+            const Rectangle middle{ left, clip[1], right, clip[3] };
+            setClip(*renderer, &middle);
+            drawMotionsHook.unsafe_call<void>(layer, pass);
+            setClip(*renderer, &clip);
+        }
+
+        Point* OnCameraRange(std::uint8_t* world, Point* result, Point target)
+        {
+            constexpr int widthOffset = 0xA8;
+            engine = world;
+            Point* const camera = cameraRangeHook.unsafe_call<Point*>(world, result, target);
+            const auto mapWidth = static_cast<float>(*reinterpret_cast<const std::int32_t*>(CurrentMap() + widthOffset));
+            if (HiddenAtEachSide() > 0.0f && mapWidth > viewWidth)
+                result->x = std::clamp(target.x, viewWidth / 2.0f, mapWidth - viewWidth / 2.0f);
+            return camera;
+        }
+
+        struct Camera
+        {
+            std::uint8_t node[0x48];
+            Point position;
+            Point scale;
+            float rotation;
+            std::array<float, 4> clip;
+        };
+
+        bool IsHud(const Camera* camera)
+        {
+            constexpr int hudCameraOffset = 0xE8;
+            return engine && *reinterpret_cast<const Camera* const*>(engine + hudCameraOffset) == camera;
+        }
+
+        struct HudPart
+        {
+            float left;
+            float top;
+            float right;
+            float bottom;
+            float shift;
+        };
+
+        std::array<HudPart, 6> HudParts(float hidden)
+        {
+            constexpr float edgeGap = 4.0f;
+            constexpr float scoreLeft = 36.0f;
+            constexpr float timeRight = 389.0f;
+            constexpr float stageLeft = 28.0f;
+            constexpr float freeAfterScore = 11.0f;
+            constexpr float firstRowEnd = 19.0f;
+            constexpr float lastRowStart = 220.0f;
+            constexpr float livesLeft = 149.0f;
+            constexpr float weaponLeft = 187.0f;
+            constexpr float timeLeft = 300.0f;
+            const auto shiftFor = [hidden](float distanceToEdge) { return std::max(0.0f, hidden + edgeGap - distanceToEdge); };
+            const float scoreShift = shiftFor(scoreLeft);
+            return { { { 0.0f, 0.0f, livesLeft, firstRowEnd, scoreShift },
+                       { livesLeft, 0.0f, weaponLeft, firstRowEnd, std::max(0.0f, scoreShift - freeAfterScore) },
+                       { weaponLeft, 0.0f, timeLeft, firstRowEnd, 0.0f },
+                       { timeLeft, 0.0f, stockWidth, firstRowEnd, -shiftFor(stockWidth - timeRight) },
+                       { 0.0f, firstRowEnd, stockWidth, lastRowStart, 0.0f },
+                       { 0.0f, lastRowStart, stockWidth, stockHeight, shiftFor(stageLeft) } } };
+        }
+
+        void OnDrawCamera(Camera* camera, int pass)
+        {
+            const float hidden = isActive ? HiddenAtEachSide() : 0.0f;
+            if (hidden == 0.0f || !IsHud(camera))
+                return drawCameraHook.unsafe_call<void>(camera, pass);
+            const Point position = camera->position;
+            const auto clip = camera->clip;
+            for (const HudPart& part : HudParts(hidden))
+            {
+                camera->position.x = position.x - part.shift;
+                camera->clip = { part.left, part.top, part.right, part.bottom };
+                drawCameraHook.unsafe_call<void>(camera, pass);
+            }
+            camera->position = position;
+            camera->clip = clip;
+        }
+
+        void OnAreaRight(SafetyHookContext& context)
+        {
+            context.xmm2.f32[0] += HiddenAtEachSide();
+        }
+
+        void OnAreaLeft(SafetyHookContext& context)
+        {
+            context.xmm1.f32[0] -= HiddenAtEachSide();
+        }
+
+        void OnWakeLeft(SafetyHookContext& context)
+        {
+            context.xmm2.f32[0] -= ShownAtEachSide();
+        }
+
+        void OnWakeRight(SafetyHookContext& context)
+        {
+            context.xmm3.f32[0] += ShownAtEachSide();
+        }
+
+        bool OnIsBoxNear(void* world, const Point* center, Point halfSize)
+        {
+            halfSize.x += ShownAtEachSide();
+            return isBoxNearHook.unsafe_call<bool>(world, center, halfSize);
+        }
+
+        template <int index>
+        bool OnIsCircleNear(void* world, const Point* center, float radius)
+        {
+            Point nearest = *center;
+            const float shown = ShownAtEachSide();
+            if (shown > 0.0f)
+            {
+                const auto cameraOf = (*static_cast<Point* (***)(void*, int)>(world))[11];
+                const float cameraX = cameraOf(world, 0)->x;
+                const float distance = nearest.x - cameraX;
+                nearest.x = cameraX + (std::abs(distance) <= shown ? 0.0f : distance - std::copysign(shown, distance));
+            }
+            return isCircleNearHooks[index].unsafe_call<bool>(world, &nearest, radius);
+        }
+
+        float Enter()
+        {
+            viewWidth = WantedWidth();
+            isActive = Settings::Get().isHauntedCastleWide;
+            SPDLOG_INFO("Haunted Castle Revisited screen {}x{}.", viewWidth.load(), stockHeight);
+            return viewWidth;
+        }
+
+        void Leave()
+        {
+            viewWidth = stockWidth;
+            isActive = false;
+            engine = nullptr;
+            skyLayers.clear();
+        }
+
+        bool Install()
+        {
+            const HMODULE exe = GetModuleHandleW(nullptr);
+            const auto find = [exe](const char* name, const char* code) { return GameCode::FindOnlyMatch(exe, name, code); };
+            auto* const drawTiles = find("Tile layer",
+                                         "48 8B C4 48 89 58 18 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 28 FF FF FF 48 81 EC A0 01 00 00 "
+                                         "0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 44 0F 29 90 78 FF FF FF");
+            auto* const tileNumber = find("Tile number", "44 89 4C 24 58 48 8B 86 E8 00 00 00");
+            auto* const tileFlip = find("Tile flip", "44 89 44 24 40 66 0F 6E C2");
+            auto* const cameraRange = find("Camera range", "48 89 5C 24 08 57 48 83 EC 50 F3 0F 10 0D ? ? ? ?");
+            auto* const drawCamera = find("Camera drawing", "48 8B C4 48 89 58 18 55 56 57 48 8D 68 C8");
+            auto* const updateSky = find("Sky update", "48 89 5C 24 10 55 48 8B EC 48 83 EC 60 0F 29 74 24 50 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 E8");
+            auto* const drawMotions = find("Motion drawing", "48 89 5C 24 10 57 48 83 EC 30 48 8B F9 4C 8B 89 88 00 00 00");
+            auto* const clip = find("Clip", "4C 8B DC 53 48 81 EC A0 00 00 00");
+            const auto* const rendererLoad = find("Renderer", "48 8B D9 8B F2 48 8B 0D ? ? ? ? E8 ? ? ? ? F3 0F 10 5B 54");
+            auto* const areaRight = find("Camera area right", "F3 0F 5C 15 ? ? ? ? F3 0F 10 08");
+            auto* const areaLeft = find("Camera area left", "F3 0F 5F CF 0F 28 FA");
+            auto* const wakeLeft = find("Wake range left", "F3 0F 10 65 A3 0F 28 FC");
+            auto* const wakeRight = find("Wake range right", "F3 0F 58 25 ? ? ? ? 48 8B 8E 28 01 00 00");
+            auto* const isBoxNear = find("Box range", "40 53 48 83 EC 20 48 8B 01 48 8B DA 33 D2 4C 89 44 24 30 FF 50 58");
+            auto* const isCircleNear = find("Circle range", "40 53 48 83 EC 40 48 8B 01 48 8B DA");
+            auto* const isShotNear = find("Shot range", "40 53 48 83 EC 30 48 8B 01 48 8B DA");
+            if (!drawTiles || !tileNumber || !tileFlip || !cameraRange || !drawCamera || !updateSky || !drawMotions || !clip || !rendererLoad || !areaRight || !areaLeft || !wakeLeft || !wakeRight ||
+                !isBoxNear || !isCircleNear || !isShotNear)
+                return false;
+            constexpr int rendererLoadOffset = 5;
+            renderer = reinterpret_cast<std::uint8_t* const*>(GameCode::AddressLoadedBy(rendererLoad + rendererLoadOffset));
+            setClip = reinterpret_cast<decltype(setClip)>(clip);
+            constexpr int subtractionSize = 8;
+            tileNumberHook = safetyhook::create_mid(tileNumber, OnTileNumber);
+            tileFlipHook = safetyhook::create_mid(tileFlip, OnTileFlip);
+            areaRightHook = safetyhook::create_mid(areaRight + subtractionSize, OnAreaRight);
+            areaLeftHook = safetyhook::create_mid(areaLeft, OnAreaLeft);
+            wakeLeftHook = safetyhook::create_mid(wakeLeft, OnWakeLeft);
+            wakeRightHook = safetyhook::create_mid(wakeRight, OnWakeRight);
+            return tileNumberHook && tileFlipHook && areaRightHook && areaLeftHook && wakeLeftHook && wakeRightHook &&
+                   InstallHook(cameraRangeHook, cameraRange, OnCameraRange, "camera range") &&
+                   InstallHook(drawCameraHook, drawCamera, OnDrawCamera, "camera drawing") &&
+                   InstallHook(isBoxNearHook, isBoxNear, OnIsBoxNear, "box range") &&
+                   InstallHook(isCircleNearHooks[0], isCircleNear, OnIsCircleNear<0>, "circle range") &&
+                   InstallHook(isCircleNearHooks[1], isShotNear, OnIsCircleNear<1>, "shot range") &&
+                   InstallHook(updateSkyHook, updateSky, OnUpdateSky, "sky update") &&
+                   InstallHook(drawMotionsHook, drawMotions, OnDrawMotions, "motion drawing") &&
+                   InstallHook(drawTilesHook, drawTiles, OnDrawTiles, "tile layer");
+        }
+    }
+}
+
 namespace WideView
 {
     namespace
@@ -2238,7 +3394,12 @@ namespace WideView
         void OnCreateScreen(std::uint8_t* screen, std::array<float, 2> size)
         {
             constexpr int displayOffset = 0xB0;
-            if (*reinterpret_cast<int*>(screen + displayOffset) == 0)
+            const bool isDualScreenGame = size == std::array<float, 2>{ stockWidth * renderScale, stockHeight * renderScale };
+            if (RemakeView::IsScreenSize(size))
+                size[0] = RemakeView::Enter();
+            else
+                RemakeView::Leave();
+            if (isDualScreenGame && *reinterpret_cast<int*>(screen + displayOffset) == 0)
             {
                 viewWidth = WantedWidth();
                 size[0] = viewWidth * renderScale;
@@ -3537,6 +4698,13 @@ namespace WideView
         {
             constexpr ULONG loaded = 1;
             const std::wstring_view name(module->name->text, module->name->length / sizeof(wchar_t));
+            if (name == L"ac_dracula.dll")
+            {
+                ArcadeView::Remove();
+                if (reason == loaded && Settings::Get().isHauntedCastleWide)
+                    ArcadeView::Install(static_cast<std::uint8_t*>(module->base));
+                return;
+            }
             const auto found = std::ranges::find(profiles, name, &GameProfile::module);
             if (found == profiles.end())
                 return;
@@ -3606,12 +4774,17 @@ namespace Scripts
         {
             Revision,
             LayoutEnabled,
-            FirstScreenValue
+            FirstScreenValue,
+            IsHauntedCastleWide = 11,
+            QueryCount
         };
 
         constexpr int valuesPerScreen = 3;
         constexpr int screenCount = 3;
+        static_assert(FirstScreenValue + screenCount * valuesPerScreen == IsHauntedCastleWide);
         constexpr float fixedPointScale = 100.0f;
+
+        constexpr int dualScreenGameCount = 3;
 
         constexpr std::string_view layoutScript = R"(
 ::aar_original_set2emu <- ::set2emu_screen_parameter;
@@ -3654,10 +4827,24 @@ function aar_recreate(_emu_task, _bounds)
   _emu_task.forceRecreateView();
 }
 
+function aar_fill_height(_emu_task)
+{
+  local bounds = System.getScreenBounds();
+  local scale = min(bounds.height * 1.0 / _emu_task.getHeight(), bounds.width / 320.0 * 240 / _emu_task.getHeight());
+  _emu_task.setScaleX(scale, 0);
+  _emu_task.setScaleY(scale, 0);
+  _emu_task.setPosX(0, 0);
+  _emu_task.setPosY(0, 0);
+}
+
 function aar_apply_layout(_systemdata, _emu_task)
 {
   if (!::aar_watcher) ::aar_watcher = fork(::aar_watch);
   if (!::aar_query(1)) return;
+  if (::g_emu_task.getEmuModuleNum() >= 3) {
+    if (::aar_query(11)) ::aar_fill_height(_emu_task);
+    return;
+  }
   local mirror = ::aar_mirror(_systemdata.get_value(SystemDataValueIndex.SETTING_SCREEN));
   if (mirror == 0) return;
   if (::aar_query(1) == 3) mirror = 1;
@@ -3689,7 +4876,7 @@ function check_bypass(can_menu_bypass, can_boot_attr=true)
 )";
 
         constexpr std::string_view startGameScript = R"(
-::aar_start_game <- "STORY_{}";
+::aar_start_game <- "STORY_GAME_NUMBER";
 
 function util_get_launch_intent_id()
 {
@@ -3699,6 +4886,18 @@ function util_get_launch_intent_id()
 function util_clear_launch_intent_id()
 {
   ::aar_start_game = "";
+}
+)";
+
+        constexpr std::string_view startArcadeGameScript = R"(
+function MenuGrandSelect::_check_auto_launch()
+{
+  if (::util_get_launch_intent_id() == "") return null;
+  local number = GAME_NUMBER - 1;
+  ::g_emu_task.setEmuModuleNum(number);
+  local title = m_config["DevName"][number];
+  title["regionTag"] <- m_region[number];
+  return title;
 }
 )";
 
@@ -3725,12 +4924,17 @@ function _play_standalone_check_auto_launch_load_game(session, _title_control)
                 return std::string(skipIntroScript);
             if (settings.startGame == 0)
                 return {};
-            if (isScript("system/script/utils.nut"))
+            const auto withGameNumber = [&settings](std::string_view source)
             {
-                std::string script(startGameScript);
-                script.replace(script.find("{}"), 2, std::to_string(settings.startGame));
+                std::string script(source);
+                constexpr std::string_view placeholder = "GAME_NUMBER";
+                script.replace(script.find(placeholder), placeholder.size(), std::to_string(settings.startGame));
                 return script;
-            }
+            };
+            if (isScript("system/script/utils.nut"))
+                return withGameNumber(startGameScript);
+            if (isScript("mode_title_select_dra.nut") && settings.startGame > dualScreenGameCount)
+                return withGameNumber(startArcadeGameScript);
             if (isScript("play_standalone.nut") && !settings.loadLatestSave)
                 return std::string(startWithoutSaveScript);
             return {};
@@ -3761,6 +4965,8 @@ function _play_standalone_check_auto_launch_load_game(session, _title_control)
                 return Settings::revision;
             if (query == LayoutEnabled)
                 return static_cast<int>(settings.layout);
+            if (query == IsHauntedCastleWide)
+                return settings.isHauntedCastleWide ? 1 : 0;
             const int index = query - FirstScreenValue;
             if (index >= screenCount * valuesPerScreen || bounds.width <= 0 || bounds.height <= 0)
                 return 0;
@@ -3772,7 +4978,7 @@ function _play_standalone_check_auto_launch_load_game(session, _title_control)
         int OnGetRamValue(void* task, int size, int address)
         {
             const int query = size - queryBase;
-            if (query >= 0 && query < FirstScreenValue + screenCount * valuesPerScreen)
+            if (query >= 0 && query < QueryCount)
                 return Answer(query, { address >> 16 & 0xFFFF, address & 0xFFFF });
             return getRamValueHook.unsafe_call<int>(task, size, address);
         }
@@ -3846,6 +5052,8 @@ namespace
             ReportFailure("Unsupported game version.");
             return;
         }
+        if (Settings::Get().isHauntedCastleWide && !RemakeView::Install())
+            SPDLOG_ERROR("Unknown build of Haunted Castle Revisited, it may not fill the screen.");
         if (!WideView::Install())
             SPDLOG_ERROR("Unknown build of the collection, Wide is off and Auto is used.");
         if (const HANDLE watcher = CreateThread(nullptr, 0, WatchSettings, nullptr, 0, nullptr))
