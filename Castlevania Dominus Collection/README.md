@@ -4,7 +4,7 @@
 
 ![Castlevania Dominus Collection at 4:3, 16:10 and 48:9](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/Castlevania%20Dominus%20Collection/demo.jpg)
 
-Dawn of Sorrow, Portrait of Ruin and Order of Ecclesia fill the whole screen, from 4:3 to 48:9. You see more of the room and the rooms next to it. The map and status are see-through panels in the corners. Haunted Castle Revisited fills the screen too. The original Haunted Castle keeps its original view, as large as the screen allows.
+Dawn of Sorrow, Portrait of Ruin and Order of Ecclesia fill the whole screen, from 4:3 to 48:9. You see more of the room, and the view stops at its ends as in the original. The map and status are see-through panels in the corners. Haunted Castle Revisited fills the screen too. The original Haunted Castle keeps its original view, as large as the screen allows.
 
 ## Install
 
@@ -53,11 +53,23 @@ Set `LoadLatestSave = true` to also load your latest save state of that game.
 
 ## Settings
 
-Change these in `DominusCollection_ARFix.ini`:
+Change these in `DominusCollection_ARFix.ini`.
+
+`WideMode` sets how wide the picture is:
+
+| `WideMode =` | Picture |
+|---|---|
+| `Auto` | Follows your screen. Wider than 4:3 shows more of the game, a 4:3 screen gets the original picture (default) |
+| `Wide` | Always 16:9 or wider. A 4:3 or 16:10 screen gets black bars |
+| `False` | The original 4:3 picture on every screen, still with the map and status over it |
+
+Everything else:
 
 | I want to | Set |
 |---|---|
-| Play the original 4:3 picture, with the map and status beside it | `Mode = Auto` |
+| Play the original 4:3 picture, with the map and status beside it | `Mode = SideBySide` |
+| Keep my character in the middle at the ends of a room, and see the next room there | `StopAtRoomEdges = false` |
+| Put the health bar further out on an ultrawide screen (not in the original Haunted Castle) | `HudAspectRatio = 21:9`, `32:9`, `48:9` or `Screen` |
 | Hide the rooms next to mine | `ShowNeighbours = false` |
 | Make those rooms darker | `NeighbourBrightness = 60` |
 | Always show the status, also on 4:3 and 16:10 | `ShowStatus = Always` |
@@ -78,7 +90,7 @@ What they look like:
 ## Known issues
 
 - Some areas beside a room stay black.
-- The collection menu, title screens and story scenes keep their original shape.
+- The collection menu and story scenes keep their original shape.
 - `ExperimentalWide` can show wrong scenery, effects or enemies at the sides of the original Haunted Castle.
 - Both Haunted Castle games: change the screen shape before you start the game, not while it runs.
 - Both Haunted Castle games: on 32:9 and wider, enemies far at the sides appear a little late.

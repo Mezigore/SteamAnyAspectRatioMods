@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -17,6 +18,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <unordered_map>
 #include <vector>
@@ -94,6 +96,13 @@ namespace Settings
             Wide
         };
 
+        enum class WideMode
+        {
+            Off,
+            Auto,
+            Always
+        };
+
         enum class Corner
         {
             None,
@@ -121,6 +130,7 @@ namespace Settings
         {
             Size resolution{ 1280, 800 };
             LayoutMode layout = LayoutMode::Wide;
+            WideMode wideMode = WideMode::Auto;
             float minimumSideWidth = 0.0f;
             bool showOverlay = true;
             Visibility mapVisibility = Visibility::Always;
@@ -133,6 +143,7 @@ namespace Settings
             float overlayWidth = 30.0f;
             float narrowOverlayWidth = 30.0f;
             bool isOverlayAtScreenEdge = true;
+            float hudAspect = 16.0f / 9.0f;
             bool isMapAligned = true;
             float overlayOpacity = 80.0f;
             float coveringOverlayOpacity = 20.0f;
@@ -142,6 +153,7 @@ namespace Settings
             int toggleKey = VK_F9;
             bool doesStickLook = true;
             float lookDistance = 50.0f;
+            bool doesViewStopAtRoomEdges = true;
             bool doesStickClickResizeMap = true;
             std::array<ScreenPlacement, 3> custom{ { { 0.0f, 0.0f, 75.0f }, { 75.0f, 0.0f, 25.0f }, { 75.0f, 50.0f, 25.0f } } };
             bool skipIntro = true;
@@ -209,9 +221,19 @@ namespace Settings
             const std::string name = LowerCase(text);
             if (name == "original")
                 return LayoutMode::Original;
-            if (name == "auto")
+            if (name == "auto" || name == "sidebyside")
                 return LayoutMode::Auto;
             return name == "custom" ? LayoutMode::Custom : LayoutMode::Wide;
+        }
+
+        WideMode ParseWideMode(const std::string& text)
+        {
+            constexpr std::array<const char*, 5> offWords{ "false", "no", "off", "0", "original" };
+            constexpr std::array<const char*, 6> alwaysWords{ "wide", "true", "yes", "on", "1", "always" };
+            const std::string name = LowerCase(text);
+            if (std::ranges::find(offWords, name) != offWords.end())
+                return WideMode::Off;
+            return std::ranges::find(alwaysWords, name) == alwaysWords.end() ? WideMode::Auto : WideMode::Always;
         }
 
         Visibility ReadVisibility(std::map<std::string, std::string>& section, const char* key, Visibility fallback)
@@ -232,6 +254,31 @@ namespace Settings
             return found == names.end() ? fallback : static_cast<Corner>(found - names.begin());
         }
 
+        bool ReadSwitch(std::map<std::string, std::string>& section, const char* key, bool fallback)
+        {
+            constexpr std::array<const char*, 4> onWords{ "true", "yes", "on", "1" };
+            constexpr std::array<const char*, 4> offWords{ "false", "no", "off", "0" };
+            std::string text;
+            inipp::get_value(section, key, text);
+            text = LowerCase(text);
+            if (std::ranges::find(onWords, text) != onWords.end())
+                return true;
+            return std::ranges::find(offWords, text) == offWords.end() && fallback;
+        }
+
+        float ReadHudAspect(std::map<std::string, std::string>& section, const char* key, float fallback)
+        {
+            constexpr float narrowestAspect = 4.0f / 3.0f;
+            std::string text;
+            inipp::get_value(section, key, text);
+            if (LowerCase(text) == "screen")
+                return std::numeric_limits<float>::max();
+            float width = 0.0f;
+            float height = 0.0f;
+            const bool isRatio = std::sscanf(text.c_str(), "%f:%f", &width, &height) == 2 && width > 0.0f && height > 0.0f;
+            return isRatio ? std::max(width / height, narrowestAspect) : fallback;
+        }
+
         bool Load()
         {
             std::ifstream stream(file);
@@ -246,34 +293,39 @@ namespace Settings
             inipp::get_value(ini.sections["Resolution"], "Width", loaded.resolution.width);
             inipp::get_value(ini.sections["Resolution"], "Height", loaded.resolution.height);
             inipp::get_value(ini.sections["Layout"], "Mode", layout);
+            std::string wideMode = "Auto";
+            inipp::get_value(ini.sections["Layout"], "WideMode", wideMode);
+            loaded.wideMode = ParseWideMode(wideMode);
             inipp::get_value(ini.sections["Layout"], "MinimumSideWidth", loaded.minimumSideWidth);
             std::string toggleKey = "F9";
-            inipp::get_value(ini.sections["Layout"], "ShowOverlay", loaded.showOverlay);
+            loaded.showOverlay = ReadSwitch(ini.sections["Layout"], "ShowOverlay", loaded.showOverlay);
             loaded.mapVisibility = ReadVisibility(ini.sections["Layout"], "ShowMap", loaded.mapVisibility);
             loaded.statusVisibility = ReadVisibility(ini.sections["Layout"], "ShowStatus", loaded.statusVisibility);
-            inipp::get_value(ini.sections["Layout"], "HideOverlayInDialogs", loaded.isOverlayHiddenInDialogs);
-            inipp::get_value(ini.sections["Layout"], "ShowMapFrame", loaded.showMapFrame);
-            inipp::get_value(ini.sections["Layout"], "SelectCyclesOverlay", loaded.isSelectTakenOver);
+            loaded.isOverlayHiddenInDialogs = ReadSwitch(ini.sections["Layout"], "HideOverlayInDialogs", loaded.isOverlayHiddenInDialogs);
+            loaded.showMapFrame = ReadSwitch(ini.sections["Layout"], "ShowMapFrame", loaded.showMapFrame);
+            loaded.isSelectTakenOver = ReadSwitch(ini.sections["Layout"], "SelectCyclesOverlay", loaded.isSelectTakenOver);
             loaded.mapCorner = ReadCorner(ini.sections["Layout"], "MapCorner", loaded.mapCorner);
             loaded.statusCorner = ReadCorner(ini.sections["Layout"], "StatusCorner", loaded.statusCorner);
             inipp::get_value(ini.sections["Layout"], "OverlayWidth", loaded.overlayWidth);
             inipp::get_value(ini.sections["Layout"], "OverlayWidth4x3", loaded.narrowOverlayWidth);
-            inipp::get_value(ini.sections["Layout"], "OverlayAtScreenEdge", loaded.isOverlayAtScreenEdge);
-            inipp::get_value(ini.sections["Layout"], "AlignMap", loaded.isMapAligned);
+            loaded.isOverlayAtScreenEdge = ReadSwitch(ini.sections["Layout"], "OverlayAtScreenEdge", loaded.isOverlayAtScreenEdge);
+            loaded.hudAspect = ReadHudAspect(ini.sections["Layout"], "HudAspectRatio", loaded.hudAspect);
+            loaded.isMapAligned = ReadSwitch(ini.sections["Layout"], "AlignMap", loaded.isMapAligned);
             inipp::get_value(ini.sections["Layout"], "OverlayOpacity", loaded.overlayOpacity);
             inipp::get_value(ini.sections["Layout"], "OverlayOpacityOverCharacter", loaded.coveringOverlayOpacity);
             inipp::get_value(ini.sections["Layout"], "OverlayBackgroundOpacity", loaded.overlayBackgroundOpacity);
             loaded.overlayOpacity = std::clamp(loaded.overlayOpacity, 0.0f, 100.0f);
             loaded.coveringOverlayOpacity = std::clamp(loaded.coveringOverlayOpacity, 0.0f, loaded.overlayOpacity);
             loaded.overlayBackgroundOpacity = std::clamp(loaded.overlayBackgroundOpacity, 0.0f, 100.0f);
-            inipp::get_value(ini.sections["Layout"], "ShowNeighbours", loaded.showNeighbours);
+            loaded.showNeighbours = ReadSwitch(ini.sections["Layout"], "ShowNeighbours", loaded.showNeighbours);
             inipp::get_value(ini.sections["Layout"], "NeighbourBrightness", loaded.neighbourBrightness);
             loaded.neighbourBrightness = std::clamp(loaded.neighbourBrightness, 0.0f, 100.0f);
             inipp::get_value(ini.sections["Layout"], "ToggleKey", toggleKey);
             loaded.toggleKey = ParseFunctionKey(toggleKey);
-            inipp::get_value(ini.sections["RightStick"], "LookAround", loaded.doesStickLook);
+            loaded.doesStickLook = ReadSwitch(ini.sections["RightStick"], "LookAround", loaded.doesStickLook);
             inipp::get_value(ini.sections["RightStick"], "LookDistance", loaded.lookDistance);
-            inipp::get_value(ini.sections["RightStick"], "ClickResizesMap", loaded.doesStickClickResizeMap);
+            loaded.doesViewStopAtRoomEdges = ReadSwitch(ini.sections["Layout"], "StopAtRoomEdges", loaded.doesViewStopAtRoomEdges);
+            loaded.doesStickClickResizeMap = ReadSwitch(ini.sections["RightStick"], "ClickResizesMap", loaded.doesStickClickResizeMap);
             loaded.lookDistance = std::clamp(loaded.lookDistance, 0.0f, 100.0f);
             loaded.overlayWidth = std::clamp(loaded.overlayWidth, 5.0f, 50.0f);
             loaded.narrowOverlayWidth = std::clamp(loaded.narrowOverlayWidth, 5.0f, 50.0f);
@@ -287,14 +339,14 @@ namespace Settings
                 inipp::get_value(section, name + "Width", loaded.custom[i].width);
                 loaded.custom[i].width = std::clamp(loaded.custom[i].width, 0.0f, 200.0f);
             }
-            inipp::get_value(ini.sections["Intro"], "Skip", loaded.skipIntro);
+            loaded.skipIntro = ReadSwitch(ini.sections["Intro"], "Skip", loaded.skipIntro);
             inipp::get_value(ini.sections["Start"], "Game", loaded.startGame);
-            inipp::get_value(ini.sections["Start"], "LoadLatestSave", loaded.loadLatestSave);
-            inipp::get_value(ini.sections["HauntedCastle"], "ExperimentalWide", loaded.isArcadeWide);
-            inipp::get_value(ini.sections["HauntedCastle"], "MirrorLevelEnds", loaded.isLevelMirrored);
+            loaded.loadLatestSave = ReadSwitch(ini.sections["Start"], "LoadLatestSave", loaded.loadLatestSave);
+            loaded.isArcadeWide = ReadSwitch(ini.sections["HauntedCastle"], "ExperimentalWide", loaded.isArcadeWide);
+            loaded.isLevelMirrored = ReadSwitch(ini.sections["HauntedCastle"], "MirrorLevelEnds", loaded.isLevelMirrored);
 
             loaded.layout = ParseLayout(layout);
-            loaded.isArcadeWide &= loaded.layout == LayoutMode::Wide;
+            loaded.isArcadeWide &= loaded.layout == LayoutMode::Wide && loaded.wideMode != WideMode::Off;
             loaded.minimumSideWidth = std::clamp(loaded.minimumSideWidth, 0.0f, 50.0f);
             if (loaded.startGame < 0 || loaded.startGame > 5)
                 loaded.startGame = 0;
@@ -303,8 +355,8 @@ namespace Settings
             mapSize = 0;
             const std::scoped_lock lock(valuesMutex);
             values = loaded;
-            SPDLOG_INFO("Settings: {}x{}, layout {}, minimum side width {}%, skip intro {}, start game {}, load save {}.",
-                        values.resolution.width, values.resolution.height, layout, values.minimumSideWidth,
+            SPDLOG_INFO("Settings: {}x{}, wide mode {}, layout {}, minimum side width {}%, skip intro {}, start game {}, load save {}.",
+                        values.resolution.width, values.resolution.height, wideMode, layout, values.minimumSideWidth,
                         values.skipIntro, values.startGame, values.loadLatestSave);
             return true;
         }
@@ -336,6 +388,16 @@ namespace Layout
         };
 
         using Screens = std::array<Screen, 3>;
+
+        constexpr float widescreenAspect = 16.0f / 9.0f;
+
+        float PictureAspect(float windowAspect, float stockAspect, const Settings::Values& settings)
+        {
+            using Settings::WideMode;
+            if (settings.wideMode == WideMode::Off)
+                return stockAspect;
+            return settings.wideMode == WideMode::Always ? std::max(windowAspect, widescreenAspect) : windowAspect;
+        }
 
         Screens FillWide(float width, float height, float mainWidth)
         {
@@ -503,14 +565,14 @@ namespace Layout
 
         Screens WithOverlay(float width, float height, const Settings::Values& settings)
         {
-            constexpr float widestArea = 16.0f / 9.0f;
-            const float centerWidth = std::min(width, height * widestArea);
-            const float wideness = std::clamp((width / height - screenAspect) / (widestArea - screenAspect), 0.0f, 1.0f);
+            const float centerWidth = std::min(width, height * widescreenAspect);
+            const float wideness = std::clamp((width / height - screenAspect) / (widescreenAspect - screenAspect), 0.0f, 1.0f);
             const float percent = std::lerp(settings.narrowOverlayWidth, settings.overlayWidth, wideness);
             const float sideWidth = std::min(centerWidth * percent / 100.0f, height / 2.0f * screenAspect);
-            const float areaWidth = settings.isOverlayAtScreenEdge ? width : centerWidth;
+            const float areaWidth = settings.isOverlayAtScreenEdge ? width : std::min(width, height * settings.hudAspect);
             Screens screens;
-            screens[0].width = std::min(width, height * screenAspect);
+            const float pictureHeight = std::min(height, width / PictureAspect(width / height, screenAspect, settings));
+            screens[0].width = pictureHeight * screenAspect;
             const ShownScreens shown = OverlayScreens(width, height, settings);
             const int mapDisplay = Settings::mapDisplay;
             if (shown.map)
@@ -2626,12 +2688,15 @@ namespace ArcadeView
 
         int WantedWidth()
         {
-            if (!Settings::Get().isArcadeWide)
+            const Settings::Values settings = Settings::Get();
+            if (!settings.isArcadeWide)
                 return stockWidth;
             constexpr float columnStep = 4.0f;
             const RECT window = GameWindow::TargetRect();
             const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
-            return std::max(stockWidth, static_cast<int>(std::ceil(stockHeight * aspect / columnStep) * columnStep));
+            constexpr float stockAspect = static_cast<float>(stockWidth) / stockHeight;
+            const float pictureAspect = Layout::PictureAspect(aspect, stockAspect, settings);
+            return std::max(stockWidth, static_cast<int>(std::ceil(stockHeight * pictureAspect / columnStep) * columnStep));
         }
 
         void OnScreenSize(SafetyHookContext& context)
@@ -2744,14 +2809,21 @@ namespace RemakeView
             return size == std::array<float, 2>{ stockWidth, stockHeight };
         }
 
+        bool IsWanted(const Settings::Values& settings)
+        {
+            return settings.layout == Settings::LayoutMode::Wide && settings.wideMode != Settings::WideMode::Off;
+        }
+
         float WantedWidth()
         {
-            if (Settings::Get().layout != Settings::LayoutMode::Wide)
+            const Settings::Values settings = Settings::Get();
+            if (!IsWanted(settings))
                 return stockWidth;
             const RECT window = GameWindow::TargetRect();
             const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
             constexpr float narrowestWidth = 320.0f;
-            return std::max(narrowestWidth, std::ceil(stockHeight * aspect / 2.0f) * 2.0f);
+            const float pictureAspect = Layout::PictureAspect(aspect, stockWidth / stockHeight, settings);
+            return std::max(narrowestWidth, std::ceil(stockHeight * pictureAspect / 2.0f) * 2.0f);
         }
 
         float HiddenAtEachSide()
@@ -2887,7 +2959,13 @@ namespace RemakeView
             float shift;
         };
 
-        std::array<HudPart, 6> HudParts(float hidden)
+        float HudShiftToSide()
+        {
+            const float hudWidth = std::min<float>(viewWidth, stockHeight * Settings::Get().hudAspect);
+            return std::max(0.0f, std::floor((hudWidth - stockWidth) / 2.0f));
+        }
+
+        std::array<HudPart, 9> HudParts(float hidden, float toSide)
         {
             constexpr float edgeGap = 4.0f;
             constexpr float scoreLeft = 36.0f;
@@ -2895,28 +2973,37 @@ namespace RemakeView
             constexpr float stageLeft = 28.0f;
             constexpr float freeAfterScore = 11.0f;
             constexpr float firstRowEnd = 19.0f;
+            constexpr float healthRowEnd = 36.0f;
+            constexpr float playerHealthRight = 175.0f;
+            constexpr float enemyHealthLeft = 250.0f;
             constexpr float lastRowStart = 220.0f;
             constexpr float livesLeft = 149.0f;
             constexpr float weaponLeft = 187.0f;
             constexpr float timeLeft = 300.0f;
-            const auto shiftFor = [hidden](float distanceToEdge) { return std::max(0.0f, hidden + edgeGap - distanceToEdge); };
+            const auto shiftFor = [hidden, toSide](float distanceToEdge) {
+                return std::max(0.0f, hidden + edgeGap - distanceToEdge) - toSide;
+            };
             const float scoreShift = shiftFor(scoreLeft);
             return { { { 0.0f, 0.0f, livesLeft, firstRowEnd, scoreShift },
-                       { livesLeft, 0.0f, weaponLeft, firstRowEnd, std::max(0.0f, scoreShift - freeAfterScore) },
+                       { livesLeft, 0.0f, weaponLeft, firstRowEnd, std::max(-toSide, scoreShift - freeAfterScore) },
                        { weaponLeft, 0.0f, timeLeft, firstRowEnd, 0.0f },
                        { timeLeft, 0.0f, stockWidth, firstRowEnd, -shiftFor(stockWidth - timeRight) },
-                       { 0.0f, firstRowEnd, stockWidth, lastRowStart, 0.0f },
+                       { 0.0f, firstRowEnd, playerHealthRight, healthRowEnd, -toSide },
+                       { playerHealthRight, firstRowEnd, enemyHealthLeft, healthRowEnd, 0.0f },
+                       { enemyHealthLeft, firstRowEnd, stockWidth, healthRowEnd, toSide },
+                       { 0.0f, healthRowEnd, stockWidth, lastRowStart, 0.0f },
                        { 0.0f, lastRowStart, stockWidth, stockHeight, shiftFor(stageLeft) } } };
         }
 
         void OnDrawCamera(Camera* camera, int pass)
         {
             const float hidden = isActive ? HiddenAtEachSide() : 0.0f;
-            if (hidden == 0.0f || !IsHud(camera))
+            const float toSide = isActive ? HudShiftToSide() : 0.0f;
+            if ((hidden == 0.0f && toSide == 0.0f) || !IsHud(camera))
                 return drawCameraHook.unsafe_call<void>(camera, pass);
             const Point position = camera->position;
             const auto clip = camera->clip;
-            for (const HudPart& part : HudParts(hidden))
+            for (const HudPart& part : HudParts(hidden, toSide))
             {
                 camera->position.x = position.x - part.shift;
                 camera->clip = { part.left, part.top, part.right, part.bottom };
@@ -2970,7 +3057,7 @@ namespace RemakeView
         float Enter()
         {
             viewWidth = WantedWidth();
-            isActive = Settings::Get().layout == Settings::LayoutMode::Wide;
+            isActive = IsWanted(Settings::Get());
             SPDLOG_INFO("Haunted Castle Revisited screen {}x{}.", viewWidth.load(), stockHeight);
             return viewWidth;
         }
@@ -3145,6 +3232,11 @@ namespace WideView
             const char* shownPage;
             const char* stageTint;
             const char* stageColor;
+            const char* camera;
+            const char* curvedLayer;
+            const char* curvedLayerPlace;
+            const char* firstSceneHalf;
+            const char* secondSceneHalf;
             std::vector<const char*> rectangles;
             std::uint8_t playingMode;
             std::uint8_t runningState;
@@ -3155,6 +3247,7 @@ namespace WideView
             RoomCode rooms;
             std::optional<std::uint8_t> drawnMapPage;
             std::optional<std::int8_t> drawnMapWorld;
+            std::optional<std::uint8_t> titleMode;
         };
 
         using Context = SafetyHookContext;
@@ -3180,6 +3273,11 @@ namespace WideView
               "44 0F B6 1D ? ? ? ? 41 83 FB 06 0F 87",
               "0F B6 0D ? ? ? ? 48 8D 1D ? ? ? ? 0F B6 05",
               "0F BE 0D ? ? ? ? B8 43 08 21 84 44 0F BE 5F 3A",
+              nullptr,
+              "8B 15 ? ? ? ? 45 33 F6 8B 15",
+              "40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 00 00 00 48 63 C1",
+              "44 8B C7 33 D2 33 C9 E8 ? ? ? ? 48 8D 3D",
+              nullptr,
               nullptr,
               { "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 81 EC A0 00 00 00",
                 "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 80 3D ? ? ? ? 00" },
@@ -3212,6 +3310,11 @@ namespace WideView
               "0F B6 05 ? ? ? ? 48 8D 0D ? ? ? ? 83 0D ? ? ? ? 04",
               "0F BE 0D ? ? ? ? 44 0F BE 46 38 44 0F AF D9",
               nullptr,
+              "8B 05 ? ? ? ? 89 45 30 8B 05",
+              nullptr,
+              nullptr,
+              "45 33 C0 41 89 51 30 48 8D 05",
+              "B9 00 20 FF FF 41 89 49 30",
               { "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 80 3D ? ? ? ? 00",
                 "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 44 0F BF 49 04",
                 "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 8B 44 24 70" },
@@ -3248,6 +3351,11 @@ namespace WideView
               "48 63 05 ? ? ? ? 83 F8 FF 0F 84",
               nullptr,
               "44 0F B7 05 ? ? ? ? 41 F7 DC C1 F8 10",
+              "8B 05 ? ? ? ? 89 41 30 8B 05",
+              nullptr,
+              nullptr,
+              nullptr,
+              nullptr,
               { "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 0F 29 74 24 30",
                 "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 44 0F BF 49 04",
                 "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 8B 44 24 70" },
@@ -3264,7 +3372,8 @@ namespace WideView
                 "A0 00 00 00 89 43 E4 0F B6 46 08 88 43 FC C6 43 FD 00 0F B6 46 09 66 89 43 0E 8B 45 08 48 8D 2D ? ? ? ?", 0x30,
                 7 },
               8,
-              1 },
+              1,
+              7 },
         } };
 
         const GameProfile* profile = nullptr;
@@ -3331,6 +3440,7 @@ namespace WideView
         const std::uint32_t* hudHandles = nullptr;
         SafetyHookMid widgetPositionHook;
         SafetyHookMid widgetLeftEdgeHook;
+        SafetyHookMid interfaceSpriteHook;
         const std::uint8_t* stageLayer = nullptr;
         std::atomic<float> roomWidth = stockWidth;
         std::atomic<float> roomHeight = stockHeight;
@@ -3356,12 +3466,116 @@ namespace WideView
         std::atomic<Point> stagePosition;
         std::atomic<Point> characterPosition;
         std::atomic<Point> look;
+        std::atomic<Point> stickLook;
         Point matrixOffset;
 
         bool IsLooking()
         {
             const Point offset = look;
             return offset.x != 0.0f || offset.y != 0.0f;
+        }
+
+        float Margin()
+        {
+            return (viewWidth - stockWidth) / 2.0f;
+        }
+
+        using DrawObject = void (*)(void* object);
+
+        SafetyHookInline setPerspectiveHook;
+        SafetyHookInline curvedLayerHook;
+        SafetyHookMid curvedLayerPlaceHook;
+        int curvedLayerPlace = 0;
+        std::array<SafetyHookMid, 2> drawObjectHooks;
+        const std::int32_t* cameraPosition = nullptr;
+        DrawObject objectBeingDrawn = nullptr;
+        std::unordered_set<DrawObject> sceneObjects;
+        std::array<SafetyHookMid, 2> sceneHalfHooks;
+
+        std::uint32_t SceneHalfPosition(std::int64_t start)
+        {
+            constexpr std::int64_t unitsPerCameraUnit = 0xA2AAAAA;
+            constexpr std::int64_t rounding = 0x80000000;
+            return static_cast<std::uint32_t>(start + ((rounding - cameraPosition[0] * unitsPerCameraUnit) >> 32));
+        }
+
+        void OnFirstSceneHalf(SafetyHookContext& context)
+        {
+            constexpr std::int64_t start = 0xE000;
+            context.rdx = SceneHalfPosition(start);
+        }
+
+        void OnSecondSceneHalf(SafetyHookContext& context)
+        {
+            constexpr std::int64_t start = 0x24D55;
+            context.rcx = SceneHalfPosition(start);
+        }
+
+        void OnSetPerspective(float fieldOfView, float aspect, float nearest, float farthest)
+        {
+            if (objectBeingDrawn)
+                sceneObjects.insert(objectBeingDrawn);
+            setPerspectiveHook.unsafe_call<void>(fieldOfView, aspect, nearest, farthest);
+        }
+
+        class ShiftedPosition
+        {
+        public:
+            ShiftedPosition(const std::int32_t* position, Point offset)
+                : position(const_cast<std::int32_t*>(position)), stock{ position[0], position[1] }
+            {
+                constexpr float fixedPointOne = 4096.0f;
+                this->position[0] += static_cast<int>(offset.x * fixedPointOne);
+                this->position[1] += static_cast<int>(offset.y * fixedPointOne);
+            }
+
+            ~ShiftedPosition()
+            {
+                std::ranges::copy(stock, position);
+            }
+
+            ShiftedPosition(const ShiftedPosition&) = delete;
+            ShiftedPosition& operator=(const ShiftedPosition&) = delete;
+
+        private:
+            std::int32_t* position;
+            std::array<std::int32_t, 2> stock;
+        };
+
+        float OffsetInsideRoom(float offset, float camera)
+        {
+            const float left = -camera + Margin();
+            const float right = roomWidth - stockWidth - camera - Margin();
+            return left < right ? std::clamp(offset, left, right) : std::round((left + right) / 2.0f);
+        }
+
+        void FollowCamera()
+        {
+            constexpr float fixedPointOne = 4096.0f;
+            Point offset = stickLook;
+            if (cameraPosition && IsPlaying() && viewWidth > stockWidth && Settings::Get().doesViewStopAtRoomEdges)
+                offset.x = OffsetInsideRoom(offset.x, std::trunc(cameraPosition[0] / fixedPointOne));
+            look = offset;
+        }
+
+        template <Register object>
+        void OnDrawObject(SafetyHookContext& context)
+        {
+            constexpr int callSize = 5;
+            if (!objectBeingDrawn)
+                FollowCamera();
+            const auto drawObject = reinterpret_cast<DrawObject>(context.rax);
+            void* const drawn = reinterpret_cast<void*>(context.*object);
+            const bool isScene = IsLooking() && IsPlaying() && sceneObjects.contains(drawObject);
+            const DrawObject outer = std::exchange(objectBeingDrawn, drawObject);
+            {
+                std::optional<ShiftedPosition> shifted;
+                if (isScene)
+                    shifted.emplace(cameraPosition, look.load());
+                drawObject(drawn);
+            }
+            objectBeingDrawn = outer;
+            context.rip += callSize;
         }
 
         Point LayerPosition(const std::uint8_t* layer)
@@ -3372,11 +3586,6 @@ namespace WideView
             return { static_cast<float>(position[0] / fixedPointOne), static_cast<float>(position[1] / fixedPointOne) };
         }
 
-        float Margin()
-        {
-            return (viewWidth - stockWidth) / 2.0f;
-        }
-
         float RoomLeft()
         {
             return Margin() + stagePosition.load().x - look.load().x;
@@ -3384,11 +3593,13 @@ namespace WideView
 
         float WantedWidth()
         {
-            if (Settings::Get().layout != Settings::LayoutMode::Wide || !Settings::isWideSupported)
+            const Settings::Values settings = Settings::Get();
+            if (settings.layout != Settings::LayoutMode::Wide || !Settings::isWideSupported)
                 return stockWidth;
             const RECT window = GameWindow::TargetRect();
             const float aspect = static_cast<float>(window.right - window.left) / static_cast<float>(window.bottom - window.top);
-            return std::max(stockWidth, std::ceil(stockHeight * aspect / 2.0f) * 2.0f);
+            const float pictureAspect = Layout::PictureAspect(aspect, stockWidth / stockHeight, settings);
+            return std::max(stockWidth, std::ceil(stockHeight * pictureAspect / 2.0f) * 2.0f);
         }
 
         void OnCreateScreen(std::uint8_t* screen, std::array<float, 2> size)
@@ -3465,8 +3676,9 @@ namespace WideView
             constexpr float halfHeight = 30.0f;
             constexpr float headToCenter = 22.0f;
             const Size window = WindowSize();
-            const Layout::Screen panel = Layout::Compute(window, settings)[display];
-            const float scale = static_cast<float>(window.height) / stockHeight;
+            const Layout::Screens screens = Layout::Compute(window, settings);
+            const Layout::Screen panel = screens[display];
+            const float scale = screens[0].width / stockWidth;
             const Point character = characterPosition;
             const Point room = stagePosition;
             const Point offset = look;
@@ -3644,7 +3856,9 @@ namespace WideView
                 FollowShownPage();
                 hudFramesLeft = std::max(0, hudFramesLeft - 1);
             }
-            isDrawingMain = display == 0 && (viewWidth > stockWidth || IsLooking());
+            if (display == 0)
+                FollowCamera();
+            isDrawingMain = display == 0 && Settings::isWideSupported && settings.layout == Settings::LayoutMode::Wide;
             if (isDrawingMain)
             {
                 isClippedToRoom = false;
@@ -3711,6 +3925,12 @@ namespace WideView
             return std::abs(matrices[projectionRow]) > 1.0f;
         }
 
+        bool IsPerspective(const float* matrices)
+        {
+            constexpr int depthToPerspective = projectionRow + 14;
+            return matrices[depthToPerspective] != 0.0f;
+        }
+
         bool IsScreenAligned(const float* matrices)
         {
             constexpr float tolerance = 0.00001f;
@@ -3718,6 +3938,15 @@ namespace WideView
             constexpr float screenTop = -3.0f / 128.0f;
             return matrices[0] == 1.0f && matrices[5] == 1.0f && std::abs(matrices[3] - screenLeft) < tolerance &&
                    std::abs(matrices[7] - screenTop) < tolerance;
+        }
+
+        bool IsTileLayer(const float* matrices)
+        {
+            constexpr float farthestShake = 8.0f / 4096.0f;
+            constexpr float screenLeft = -1.0f / 32.0f;
+            constexpr float screenTop = -3.0f / 128.0f;
+            return matrices[0] == 1.0f && matrices[5] == 1.0f && std::abs(matrices[3] - screenLeft) <= farthestShake &&
+                   std::abs(matrices[7] - screenTop) <= farthestShake;
         }
 
         bool IsScreenEffect(const float* matrices)
@@ -3740,9 +3969,10 @@ namespace WideView
             float bottom;
         };
 
+        constexpr int floatsPerVertex = 11;
+
         std::optional<Extent> MeshExtent(const Mesh& mesh, const float* matrices, float pixelsPerUnit, float centerX, float centerY)
         {
-            constexpr int floatsPerVertex = 11;
             const auto floatCount = mesh.verticesEnd - mesh.vertices;
             if (!mesh.vertices || floatCount <= 0 || floatCount % floatsPerVertex != 0)
                 return std::nullopt;
@@ -3763,10 +3993,54 @@ namespace WideView
             return MeshExtent(mesh, matrices, pixelsPerUnit, stockWidth / 2.0f, stockHeight / 2.0f);
         }
 
+        bool IsPickup(const float* matrices)
+        {
+            constexpr float pickupDepth = 0.22f;
+            constexpr float tolerance = 0.001f;
+            return std::abs(matrices[11] - pickupDepth) < tolerance;
+        }
+
+        bool IsDamageNumber(const Mesh& mesh)
+        {
+            constexpr int floatsPerQuad = 6 * floatsPerVertex;
+            constexpr int mostDigits = 12;
+            constexpr float digitSize = 8.0f;
+            constexpr float healthBarBottom = 16.0f;
+            const auto floatCount = mesh.verticesEnd - mesh.vertices;
+            if (!mesh.vertices || floatCount <= 0 || floatCount % floatsPerQuad != 0 || floatCount > mostDigits * floatsPerQuad)
+                return false;
+            for (const float* quad = mesh.vertices; quad != mesh.verticesEnd; quad += floatsPerQuad)
+            {
+                float left = quad[0];
+                float right = quad[0];
+                float top = quad[1];
+                float bottom = quad[1];
+                for (const float* vertex = quad; vertex != quad + floatsPerQuad; vertex += floatsPerVertex)
+                {
+                    left = std::min(left, vertex[0]);
+                    right = std::max(right, vertex[0]);
+                    top = std::min(top, vertex[1]);
+                    bottom = std::max(bottom, vertex[1]);
+                }
+                if (right - left != digitSize || bottom - top != digitSize || top < healthBarBottom)
+                    return false;
+            }
+            return true;
+        }
+
         bool CoversPage(const Mesh& mesh, const float* matrices)
         {
             const auto extent = MeshExtent(mesh, matrices, 1.0f, 0.0f, 0.0f);
             return extent && extent->left <= 0.0f && extent->top <= 0.0f && extent->right >= stockWidth && extent->bottom >= stockHeight;
+        }
+
+        constexpr float fogColumnWidth = stockWidth / 2.0f;
+
+        bool IsFogColumn(const Extent& extent)
+        {
+            constexpr float tolerance = 0.1f;
+            return std::abs(extent.top) < tolerance && std::abs(extent.bottom - stockHeight) < tolerance &&
+                   std::abs(extent.right - extent.left - fogColumnWidth) < tolerance;
         }
 
         bool CoversStockWidth(const Extent& extent)
@@ -3930,6 +4204,23 @@ namespace WideView
             return matrices[11] < farthestTileDepth;
         }
 
+        int HudShift(float aspect)
+        {
+            return static_cast<int>((std::min<float>(viewWidth, stockHeight * aspect) - stockWidth) / 2.0f);
+        }
+
+        constexpr float widescreen = 16.0f / 9.0f;
+
+        int HudShift()
+        {
+            return HudShift(std::min(Settings::Get().hudAspect, widescreen));
+        }
+
+        int HudShiftBeyondWidescreen()
+        {
+            return std::max(0, HudShift(Settings::Get().hudAspect) - HudShift(widescreen));
+        }
+
         bool IsInFrontOfWorld(const float* matrices)
         {
             constexpr float nearestWorldDepth = -2.0f;
@@ -3939,20 +4230,32 @@ namespace WideView
         bool IsBackdrop(const float* matrices)
         {
             constexpr float nearestBackdropDepth = -60.0f;
-            return IsStageProjection(matrices) && matrices[11] < nearestBackdropDepth;
+            return IsStageProjection(matrices) && !IsPerspective(matrices) && matrices[11] < nearestBackdropDepth;
         }
 
-        long long DrawRepeated(int command, void** arguments)
+        enum class SheetKind
         {
+            None,
+            Stretched,
+            Repeated,
+            ScreenBackdrop,
+            FogColumn
+        };
+
+        long long DrawCopies(int command, void** arguments, float distance, bool areMirrored)
+        {
+            constexpr int columns = 4;
             const long long result = graphicsCommandHook.unsafe_call<long long>(command, arguments);
-            const int copies = static_cast<int>(std::ceil((Margin() + std::abs(matrixOffset.x)) / stockWidth));
+            const int copies = static_cast<int>(std::ceil((Margin() + std::abs(matrixOffset.x)) / distance));
             const ScreenRows middle = WideRows(static_cast<const float*>(matrixArguments[0]), matrixOffset);
             for (int copy = -copies; copy <= copies; ++copy)
             {
                 if (copy == 0)
                     continue;
                 ScreenRows rows = middle;
-                rows[3] += copy * clipSize * stockWidth / viewWidth;
+                if (areMirrored && copy % 2 != 0)
+                    std::transform(rows.begin(), rows.begin() + columns, rows.begin(), std::negate<>());
+                rows[3] += copy * clipSize * distance / viewWidth;
                 SetMatricesWithRows(matrixArguments.data(), rows);
                 graphicsCommandHook.unsafe_call<long long>(command, arguments);
             }
@@ -3960,17 +4263,106 @@ namespace WideView
             return result;
         }
 
-        enum class SheetKind
+        long long DrawRepeated(int command, void** arguments)
         {
-            None,
-            Stretched,
-            Repeated
-        };
+            return DrawCopies(command, arguments, stockWidth, false);
+        }
+
+        long long DrawInRoom(int command, void** arguments)
+        {
+            const auto* const matrices = static_cast<const float*>(matrixArguments[0]);
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, look.load()));
+            const long long result = graphicsCommandHook.unsafe_call<long long>(command, arguments);
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, matrixOffset));
+            return result;
+        }
+
+        bool IsTitleScreen()
+        {
+            return gameMode && profile->titleMode == *gameMode;
+        }
+
+        long long DrawMirroredAtEdge(int command, void** arguments, bool isRight)
+        {
+            constexpr int columns = 4;
+            const ScreenRows shown = WideRows(static_cast<const float*>(matrixArguments[0]), matrixOffset);
+            ScreenRows rows = shown;
+            std::transform(rows.begin(), rows.begin() + columns, rows.begin(), std::negate<>());
+            rows[3] += (isRight ? clipSize : -clipSize) * stockWidth / viewWidth;
+            SetMatricesWithRows(matrixArguments.data(), rows);
+            const long long result = graphicsCommandHook.unsafe_call<long long>(command, arguments);
+            SetMatricesWithRows(matrixArguments.data(), shown);
+            return result;
+        }
+
+        long long DrawTitlePiece(int command, void** arguments, float depth, const Extent& extent)
+        {
+            constexpr float skyDepth = -5.6667f;
+            constexpr float skyWidth = 512.0f;
+            constexpr float cloudBankDepth = -5.6172f;
+            constexpr float forestDepth = -5.4546f;
+            constexpr float mirroredTreesWidth = 32.0f;
+            const auto isAt = [&](float pieceDepth) { return std::abs(depth - pieceDepth) < 0.01f; };
+            if (isAt(skyDepth))
+                return DrawCopies(command, arguments, skyWidth, false);
+            if (isAt(forestDepth) && extent.left <= 0.0f)
+                DrawMirroredAtEdge(command, arguments, false);
+            if (isAt(cloudBankDepth) && extent.right >= stockWidth)
+                DrawMirroredAtEdge(command, arguments, true);
+            if (isAt(forestDepth) && extent.right >= stockWidth)
+            {
+                const std::array<double, 4> stockEdges = screenEdges;
+                screenEdges[2] = std::min<double>(screenEdges[2], (Margin() + stockWidth + mirroredTreesWidth) * renderScale);
+                ApplyScissor();
+                DrawMirroredAtEdge(command, arguments, true);
+                screenEdges = stockEdges;
+                ApplyScissor();
+            }
+            return graphicsCommandHook.unsafe_call<long long>(command, arguments);
+        }
+
+        long long DrawScreenBackdrop(int command, void** arguments, const Extent& extent, SheetKind kind)
+        {
+            constexpr float fogWidth = 3.0f * fogColumnWidth;
+            const bool startsAboveScreen = extent.top <= 0.0f;
+            const Point worldOffset = std::exchange(matrixOffset, Point{ 0.0f, startsAboveScreen ? 0.0f : matrixOffset.y });
+            const auto* const matrices = static_cast<const float*>(matrixArguments[0]);
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, matrixOffset));
+            const long long result = kind == SheetKind::FogColumn ? DrawCopies(command, arguments, fogWidth, false)
+                                                                  : DrawCopies(command, arguments, stockWidth, true);
+            matrixOffset = worldOffset;
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, matrixOffset));
+            return result;
+        }
+
+        bool IsPartnerIcon(const float* matrices, const std::optional<Extent>& extent)
+        {
+            constexpr float frameDepth = -1.05f;
+            constexpr float faceDepth = -1.1f;
+            constexpr float tolerance = 0.01f;
+            constexpr float iconBottom = 32.0f;
+            return extent && extent->bottom < iconBottom && !IsPerspective(matrices) &&
+                   matrices[11] < frameDepth + tolerance && matrices[11] > faceDepth - tolerance;
+        }
+
+        long long DrawPartnerIcon(int command, void** arguments)
+        {
+            const auto* const matrices = static_cast<const float*>(matrixArguments[0]);
+            ClipToRoom(false);
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, { static_cast<float>(HudShiftBeyondWidescreen()), 0.0f }));
+            const long long result = graphicsCommandHook.unsafe_call<long long>(command, arguments);
+            SetMatricesWithRows(matrixArguments.data(), WideRows(matrices, matrixOffset));
+            ClipToRoom(true);
+            return result;
+        }
 
         SheetKind FindSheetKind(const float* matrices, const std::optional<Extent>& extent)
         {
             constexpr float stripScale = 32.0f;
             constexpr int framesShown = 3;
+            const bool isInWorld = !IsPerspective(matrices) && !IsDistantScenery(matrices) && !IsInFrontOfWorld(matrices);
+            if (extent && isInWorld && !isUntextured && !IsScreenAligned(matrices) && IsFogColumn(*extent))
+                return SheetKind::FogColumn;
             if (!extent || !CoversStockWidth(*extent))
                 return SheetKind::None;
             if (isUntextured)
@@ -3985,7 +4377,9 @@ namespace WideView
             if (matrices[0] == stripScale && IsDistantScenery(matrices))
                 return SheetKind::Stretched;
             const bool isWaterSurface = waterSheetFramesLeft > 0 && matrices[11] == waterSheetDepth;
-            return isWaterSurface ? SheetKind::Repeated : SheetKind::None;
+            if (isWaterSurface)
+                return SheetKind::Repeated;
+            return isInWorld && !IsTileLayer(matrices) ? SheetKind::ScreenBackdrop : SheetKind::None;
         }
 
         long long OnGraphicsCommand(int command, void** arguments)
@@ -4003,7 +4397,10 @@ namespace WideView
                 std::copy_n(arguments, matrixArguments.size(), matrixArguments.begin());
                 const bool isInRoom = isStageMatrix && (waterFramesLeft > 0 || !IsScreenEffect(matrices));
                 ClipToRoom(isSkyMatrix || isBackdropMatrix || isInRoom);
-                matrixOffset = isInRoom && !IsDistantScenery(matrices) && !IsInFrontOfWorld(matrices) ? look.load() : Point{};
+                const bool isTileLayer = IsTileLayer(matrices) && !isBackdropMatrix;
+                const bool isFlatWorld = !IsPerspective(matrices) && !IsInFrontOfWorld(matrices) &&
+                                         (isTileLayer || !IsDistantScenery(matrices));
+                matrixOffset = isInRoom && isFlatWorld ? look.load() : Point{};
                 return SetMatricesWithRows(arguments, WideRows(matrices, matrixOffset));
             }
             if (command == draw && !areNeighboursDrawn)
@@ -4014,17 +4411,26 @@ namespace WideView
                 return DrawSky(command, arguments);
             if (command == setTexture)
                 isUntextured = arguments[0] == nullptr;
+            if (command == draw && !isStageMatrix && matrixArguments[0] && IsLooking() && IsPlaying() &&
+                (IsPickup(static_cast<const float*>(matrixArguments[0])) || IsDamageNumber(*static_cast<const Mesh*>(arguments[0]))))
+                return DrawInRoom(command, arguments);
             if (command == draw && isBackdropMatrix)
                 return DrawRepeated(command, arguments);
             if (command == draw && isStageMatrix)
             {
                 const auto* const matrices = static_cast<const float*>(matrixArguments[0]);
                 const auto extent = ScreenExtent(*static_cast<const Mesh*>(arguments[0]), matrices);
+                if (extent && IsTitleScreen())
+                    return DrawTitlePiece(command, arguments, matrices[11], *extent);
+                if (IsPlaying() && HudShiftBeyondWidescreen() > 0 && IsPartnerIcon(matrices, extent))
+                    return DrawPartnerIcon(command, arguments);
                 const SheetKind kind = FindSheetKind(matrices, extent);
                 if (kind == SheetKind::Stretched)
                     return DrawAcrossView(command, arguments, *extent);
                 if (kind == SheetKind::Repeated)
                     return DrawRepeated(command, arguments);
+                if (kind == SheetKind::ScreenBackdrop || kind == SheetKind::FogColumn)
+                    return DrawScreenBackdrop(command, arguments, *extent, kind);
             }
             if (command == setScissor)
             {
@@ -4086,8 +4492,36 @@ namespace WideView
             position.Set(context, position.Get(context) + static_cast<int>(offset - ownOffset));
         }
 
+        void OnPlaceCurvedLayer(SafetyHookContext& context)
+        {
+            context.rcx = static_cast<std::uint32_t>(curvedLayerPlace);
+        }
+
+        void OnDrawCurvedLayer(int slot)
+        {
+            constexpr int positionOffset = 0xC;
+            constexpr int columnsDrawn = 23;
+            constexpr float pieceWidth = static_cast<float>(columnsDrawn * tileSize);
+            constexpr float unitsPerPixel = 4096.0f / 28.0f;
+            FollowCamera();
+            const std::uint8_t* const layer = stageLayer + static_cast<std::ptrdiff_t>(slot) * profile->layerSize;
+            const Point offset = IsPlaying() ? look.load() : Point{};
+            const Point rate = ScrollRate(layer);
+            const int pieces = static_cast<int>(std::ceil(Margin() / stockWidth));
+            for (int piece = -pieces; piece <= pieces; ++piece)
+            {
+                const float distance = static_cast<float>(piece) * pieceWidth;
+                const ShiftedPosition shifted(reinterpret_cast<const std::int32_t*>(layer + positionOffset),
+                                              { -offset.x * rate.x - distance, -offset.y * rate.y });
+                curvedLayerPlace = static_cast<int>(std::lround(distance * unitsPerPixel));
+                curvedLayerHook.unsafe_call<void>(slot);
+            }
+            curvedLayerPlace = 0;
+        }
+
         void WidenRange(SafetyHookContext& context, const TileRange& range)
         {
+            FollowCamera();
             const int extra = ExtraTiles();
             range.first.Set(context, range.first.Get(context) - extra);
             range.last.Set(context, range.last.Get(context) + extra);
@@ -4273,7 +4707,7 @@ namespace WideView
                 exact = {};
             move(exact.x, stick.x, room.x, roomWidth, stockWidth);
             move(exact.y, stick.y, room.y, roomHeight, stockHeight);
-            look = Point{ std::round(exact.x), std::round(exact.y) };
+            stickLook = Point{ std::round(exact.x), std::round(exact.y) };
         }
 
         bool IsTouchCursorUsed(bool isTouching, bool isStickMoved)
@@ -4373,7 +4807,7 @@ namespace WideView
             int touched = static_cast<std::int16_t>(context.*x);
             if (touched == std::clamp(pointerX.load(), 0, lastTouchX))
                 touched = pointerX;
-            context.*x = static_cast<std::uint16_t>(touched);
+            context.*x = static_cast<std::uint16_t>(touched + static_cast<int>(look.load().x));
         }
 
         void OnSkyLayer(SafetyHookContext&)
@@ -4389,12 +4823,6 @@ namespace WideView
 
         constexpr int hudFramesShown = 4;
 
-        int HudShift()
-        {
-            constexpr float widestHud = stockHeight * 16.0f / 9.0f;
-            return static_cast<int>((std::min<float>(viewWidth, widestHud) - stockWidth) / 2.0f);
-        }
-
         void OnHudPosition(SafetyHookContext& context)
         {
             auto* const position = reinterpret_cast<int*>(context.*profile->hud.object + profile->hud.positionOffset);
@@ -4402,6 +4830,17 @@ namespace WideView
             if (!isAboveScreen)
                 hudFramesLeft = hudFramesShown;
             position[0] -= HudShift();
+        }
+
+        void OnInterfaceSprite(SafetyHookContext& context)
+        {
+            constexpr int hudRight = 200;
+            constexpr int hudBottom = 32;
+            const bool isOnMainScreen = static_cast<std::uint32_t>(context.r14) == 0;
+            const int left = static_cast<int>(context.r15);
+            const int top = static_cast<int>(context.r13);
+            if (isOnMainScreen && IsPlaying() && hudFramesLeft > 0 && left < hudRight && top < hudBottom)
+                context.r15 = static_cast<std::uint32_t>(left - HudShiftBeyondWidescreen());
         }
 
         bool IsHudWidget(std::uint32_t handle)
@@ -4488,6 +4927,7 @@ namespace WideView
             hudPositionHook = {};
             widgetPositionHook = {};
             widgetLeftEdgeHook = {};
+            interfaceSpriteHook = {};
             spriteRangeHooks.clear();
             shownPage = nullptr;
             wantedPage = nullptr;
@@ -4509,10 +4949,18 @@ namespace WideView
             tileMirrorHook = {};
             skyLayerHook = {};
             touchPointHook = {};
+            drawObjectHooks = {};
+            setPerspectiveHook = {};
+            curvedLayerHook = {};
+            curvedLayerPlaceHook = {};
+            sceneHalfHooks = {};
+            sceneObjects.clear();
+            cameraPosition = nullptr;
             rectangleHooks.clear();
             roomWidth = stockWidth;
             roomHeight = stockHeight;
             look = Point{};
+            stickLook = Point{};
             profile = nullptr;
         }
 
@@ -4542,6 +4990,7 @@ namespace WideView
                                     Locate(wantedPage, game, "Wanted page", profile->wantedPage) &&
                                     Locate(stageTintBlue, game, "Stage tint", profile->stageTint) &&
                                     Locate(stageColor, game, "Stage colour", profile->stageColor) &&
+                                    Locate(cameraPosition, game, "Camera", profile->camera) &&
                                     Locate(screenBrightness, game, "Screen brightness",
                                            "66 0F 6E 05 ? ? ? ? 0F 5B C0 F3 0F 59 C1 F3 0F 11 80 98 01 00 00");
             return isComplete;
@@ -4561,6 +5010,50 @@ namespace WideView
             return true;
         }
 
+        template <Register object>
+        bool HookDrawObject(SafetyHookMid& hook, std::uint8_t* game, const char* name, const char* code)
+        {
+            constexpr int callOffset = 9;
+            if (auto* const target = GameCode::FindOnlyMatch(game, name, code))
+                hook = safetyhook::create_mid(target + callOffset, OnDrawObject<object>);
+            return static_cast<bool>(hook);
+        }
+
+        bool HookCurvedLayer(std::uint8_t* game)
+        {
+            constexpr int callOffset = 7;
+            if (!profile->curvedLayer)
+                return true;
+            auto* const place = GameCode::FindOnlyMatch(game, "Curved layer place", profile->curvedLayerPlace);
+            auto* const draw = GameCode::FindOnlyMatch(game, "Curved layer", profile->curvedLayer);
+            if (place)
+                curvedLayerPlaceHook = safetyhook::create_mid(place + callOffset, OnPlaceCurvedLayer);
+            return curvedLayerPlaceHook && InstallHook(curvedLayerHook, draw, OnDrawCurvedLayer, "curved layer");
+        }
+
+        bool HookSceneHalf(SafetyHookMid& hook, std::uint8_t* game, const char* name, const char* code, int offset,
+                           safetyhook::MidHookFn destination)
+        {
+            if (!code)
+                return true;
+            if (auto* const target = GameCode::FindOnlyMatch(game, name, code))
+                hook = safetyhook::create_mid(target + offset, destination);
+            return static_cast<bool>(hook);
+        }
+
+        bool HookScenes(std::uint8_t* game)
+        {
+            auto* const setPerspective = GameCode::FindOnlyMatch(
+                game, "Perspective", "48 83 EC 58 F3 0F 59 05 ? ? ? ? 0F 29 74 24 40 0F 28 F3 0F 29 7C 24 30 0F 28 F9 F3 0F 59 05");
+            return HookSceneHalf(sceneHalfHooks[0], game, "First scene half", profile->firstSceneHalf, 3, OnFirstSceneHalf) &&
+                   HookSceneHalf(sceneHalfHooks[1], game, "Second scene half", profile->secondSceneHalf, 5, OnSecondSceneHalf) &&
+                   HookCurvedLayer(game) && HookDrawObject<&Context::rbx>(drawObjectHooks[0], game, "Object drawing",
+                                                 "48 89 1F 48 83 C7 08 EB ? 48 8B CB FF D0") &&
+                   HookDrawObject<&Context::r10>(drawObjectHooks[1], game, "Sorted object drawing",
+                                                 "41 8B 4A 04 E8 ? ? ? ? 49 8B CA FF D0") &&
+                   InstallHook(setPerspectiveHook, setPerspective, OnSetPerspective, "perspective");
+        }
+
         bool HookDrawing(std::uint8_t* game)
         {
             const TileColumn& column = profile->tileColumn;
@@ -4575,6 +5068,8 @@ namespace WideView
             return columnCode && LocateHudWidgets(game) &&
                    Hook(widgetPositionHook, game, "Widget position", profile->hudWidgets.position, OnWidgetPosition) &&
                    Hook(widgetLeftEdgeHook, game, "Widget left edge", profile->hudWidgets.leftEdge, OnWidgetLeftEdge) &&
+                   Hook(interfaceSpriteHook, game, "Interface sprite",
+                        "41 81 FD C0 00 00 00 72 07 41 81 ED 00 01 00 00 BB 08 00 00 00", OnInterfaceSprite) &&
                    Hook(tileColumnHook, game, "Tile column", column.code, column.tiles ? OnTileColumn : OnTileColumnNumber) &&
                    Hook(tileMirrorHook, game, "Tile mirror", column.mirrorCode, OnTileMirror) &&
                    Hook(tileRangeHook, game, "Tile range", profile->tileRange.code, OnTileRange) &&
@@ -4666,7 +5161,7 @@ namespace WideView
 
         void InstallGameHooks(std::uint8_t* game)
         {
-            if (!LocateVariables(game) || !HookDrawing(game))
+            if (!LocateVariables(game) || !HookDrawing(game) || !HookScenes(game))
             {
                 SPDLOG_ERROR("Unknown build of this game, Wide is off and Auto is used.");
                 RemoveGameHooks();
@@ -4776,6 +5271,7 @@ namespace Scripts
             LayoutEnabled,
             FirstScreenValue,
             IsArcadeWide = 11,
+            PictureAspect,
             QueryCount
         };
 
@@ -4830,7 +5326,8 @@ function aar_recreate(_emu_task, _bounds)
 function aar_fill_height(_emu_task)
 {
   local bounds = System.getScreenBounds();
-  local scale = min(bounds.height * 1.0 / _emu_task.getHeight(), bounds.width / 320.0 * 240 / _emu_task.getHeight());
+  local aspect = ::aar_query(12, bounds) / 10000.0;
+  local scale = min(bounds.height * 1.0, bounds.width / aspect) / _emu_task.getHeight();
   _emu_task.setScaleX(scale, 0);
   _emu_task.setScaleY(scale, 0);
   _emu_task.setPosX(0, 0);
@@ -4969,6 +5466,13 @@ function _play_standalone_check_auto_launch_load_game(session, _title_control)
                 return static_cast<int>(settings.layout);
             if (query == IsArcadeWide)
                 return settings.isArcadeWide ? 1 : 0;
+            if (query == PictureAspect && bounds.width > 0 && bounds.height > 0)
+            {
+                constexpr float remakeAspect = 426.0f / 240.0f;
+                const float windowAspect = static_cast<float>(bounds.width) / static_cast<float>(bounds.height);
+                const float aspect = Layout::PictureAspect(windowAspect, remakeAspect, settings);
+                return static_cast<int>(std::max(aspect, screenAspect) * 10000.0f);
+            }
             const int index = query - FirstScreenValue;
             if (index >= screenCount * valuesPerScreen || bounds.width <= 0 || bounds.height <= 0)
                 return 0;
