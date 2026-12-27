@@ -28,6 +28,10 @@ Edit `Width` and `Height` in `AdvanceCollection_ARFix.ini`. The default is 1280x
 
 Hold the right stick to look around the room while you play. The health bar stays in place, and the view stops at the edge of the room.
 
+## Map
+
+A small see-through map shows the explored castle in the top right corner while you play, in all games except Dracula X. Click the right stick to switch it between small, large and off. SELECT still opens the full map.
+
 ## Settings
 
 All settings are in `AdvanceCollection_ARFix.ini`:
@@ -36,6 +40,9 @@ All settings are in `AdvanceCollection_ARFix.ini`:
 - `ShowNeighbours`: `true` shows the rooms next to the current one, `false` leaves those areas black.
 - `LookAround`: `true` lets the right stick look around the room, `false` turns that off.
 - `LookDistance`: how far the right stick looks, from `0` to `100`. The default is `50`, half a screen.
+- `ClickResizesMap`: `true` lets a click of the right stick change the map, `false` turns that off.
+- `ShowMap`: `true` shows the map while you play, `false` hides it.
+- `MapOpacity`: how solid the map is, from `0` to `100`. The default is `80`.
 - `Skip`: `true` skips the logos and the opening movie, `false` plays them.
 - `Game`: what starts first. `0` is the collection menu, `1` Circle of the Moon, `2` Harmony of Dissonance, `3` Aria of Sorrow, `4` Dracula X.
 

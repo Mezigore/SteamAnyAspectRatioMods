@@ -122,6 +122,9 @@ namespace Settings
             int startGame = 0;
             bool doesStickLook = true;
             int lookDistance = 50;
+            bool showMap = true;
+            int mapOpacity = 80;
+            bool doesStickClickResizeMap = true;
         };
 
         std::mutex valuesMutex;
@@ -154,6 +157,10 @@ namespace Settings
             inipp::get_value(ini.sections["RightStick"], "LookAround", loaded.doesStickLook);
             inipp::get_value(ini.sections["RightStick"], "LookDistance", loaded.lookDistance);
             loaded.lookDistance = std::clamp(loaded.lookDistance, 0, 100);
+            inipp::get_value(ini.sections["RightStick"], "ClickResizesMap", loaded.doesStickClickResizeMap);
+            inipp::get_value(ini.sections["Map"], "ShowMap", loaded.showMap);
+            inipp::get_value(ini.sections["Map"], "MapOpacity", loaded.mapOpacity);
+            loaded.mapOpacity = std::clamp(loaded.mapOpacity, 0, 100);
             if (loaded.startGame < 0 || loaded.startGame > 4)
                 loaded.startGame = 0;
 
@@ -438,6 +445,7 @@ namespace Look
     namespace
     {
         constexpr int stickMessage = 0x4B4F4F4C;
+        constexpr int clickMessage = stickMessage + 1;
         constexpr float stickScale = 1000.0f;
 
         struct Range
@@ -449,6 +457,7 @@ namespace Look
         SafetyHookInline writeMemoryHook;
         std::atomic<int> stickX = 0;
         std::atomic<int> stickY = 0;
+        std::atomic<bool> isStickClicked = false;
         int x = 0;
         int y = 0;
 
@@ -490,6 +499,11 @@ namespace Look
 
         void __fastcall OnWriteMemory(void* task, void*, int size, int address, int value)
         {
+            if (size == clickMessage)
+            {
+                isStickClicked = address != 0;
+                return;
+            }
             if (size != stickMessage)
                 return writeMemoryHook.unsafe_thiscall<void>(task, size, address, value);
             stickX = address;
@@ -886,7 +900,8 @@ namespace Room
             found.isRepeated[background] = map && map->columns == tilesPerScreen && !isWithRoom;
             found.maps[background] = found.isBackdrop[background] ? nullptr : map;
             found.motions[background] = isMain ? Motion::WithRoom : motion;
-            if (!isMain || !IsShown(*map, background))
+            const bool isLayerOn = Video::Register(0) >> (8 + background) & 1;
+            if (!isMain || !isLayerOn || !IsShown(*map, background))
                 return;
             found.isActive = true;
             found.left = -Video::ScrollX(background);
@@ -2395,6 +2410,433 @@ namespace SideColumns
     }
 }
 
+namespace Minimap
+{
+    namespace
+    {
+        struct MapView
+        {
+            Size cells;
+            int cellPixels;
+        };
+        constexpr std::array<MapView, 2> mapViews{ { { { 17, 11 }, 3 }, { { 33, 25 }, 4 } } };
+        constexpr int columns = 64;
+        constexpr int rows = 48;
+
+        enum class Kind
+        {
+            Nothing,
+            Normal,
+            Save,
+            Warp
+        };
+
+        enum class Edge
+        {
+            Open,
+            Door,
+            Wall
+        };
+
+        struct Cell
+        {
+            Kind kind = Kind::Nothing;
+            bool isExplored = false;
+            bool isKnown = false;
+            Edge left = Edge::Open;
+            Edge top = Edge::Open;
+
+            bool IsShown() const
+            {
+                return isExplored || isKnown;
+            }
+        };
+
+        struct Position
+        {
+            int x = 0;
+            int y = 0;
+        };
+
+        struct Tables
+        {
+            std::uint32_t walls = 0;
+            std::uint32_t cells = 0;
+            std::uint32_t positions = 0;
+            std::uint32_t boughtMaps = 0;
+            std::uint32_t secretCells = 0;
+        };
+
+        std::optional<Tables> tables;
+        std::array<Cell, columns * rows> cells;
+        Position firstShown;
+        Position lastShown;
+        int framesSinceUpdate = 0;
+        int viewIndex = 0;
+
+        std::size_t FindCode(std::string_view pattern)
+        {
+            constexpr std::size_t codeSize = 0xD0000;
+            std::vector<int> bytes;
+            for (std::size_t i = 0; i + 1 < pattern.size(); i += 3)
+                bytes.push_back(pattern[i] == '?' ? -1 : std::stoi(std::string(pattern.substr(i, 2)), nullptr, 16));
+            const std::uint8_t* const start = Cartridge::rom;
+            const std::uint8_t* const end = start + codeSize;
+            const auto found = std::search(start, end, bytes.begin(), bytes.end(),
+                                           [](std::uint8_t a, int b) { return b < 0 || a == b; });
+            return found == end ? 0 : static_cast<std::size_t>(found - start);
+        }
+
+        std::uint32_t LiteralNear(std::string_view pattern, int distance)
+        {
+            const std::size_t at = FindCode(pattern);
+            return at ? ::Room::LiteralLoadedAt(at + distance) : 0;
+        }
+
+        std::uint32_t LiteralAfter(std::string_view pattern)
+        {
+            const std::size_t at = FindCode(pattern);
+            return at ? Read<std::uint32_t>(Cartridge::rom + at + (pattern.size() + 1) / 3) : 0;
+        }
+
+        Tables FindTables()
+        {
+            Tables found;
+            if (Cartridge::game == Cartridge::Game::Circle)
+            {
+                found.positions = LiteralNear("18 16 0A 78 84 18 28 16 49 78", -0x16);
+                found.walls = LiteralNear("18 18 40 18 01 78 F0 20 08 40 00 28 0E D0 1F 20 18 40", -4);
+                found.cells = LiteralNear("A0 01 28 18 40 18 01 78 F0 20 08 40 00 28", -2);
+                if (!found.positions)
+                {
+                    found.positions = LiteralNear("11 16 02 78", -0x18);
+                    found.walls = LiteralNear("A1 01 59 18 09 18 F0 20 09 78 08 40 00 28 0E D0 1F 20", -2);
+                    found.cells = LiteralNear("A1 01 69 18 09 18 F0 20 09 78 08 40 00 28 04 D0", -2);
+                }
+                return found;
+            }
+            const bool isHarmony = Cartridge::game == Cartridge::Game::Harmony;
+            const std::uint32_t cellTableSize = isHarmony ? 0x1400 : 0x1780;
+            found.walls = LiteralAfter("05 D0 0F 20 ?? 40 03 E0 00 00");
+            found.cells = found.walls ? found.walls - cellTableSize : 0;
+            if (isHarmony)
+            {
+                found.boughtMaps = LiteralNear("A1 11 0C 31", 4);
+                return found;
+            }
+            constexpr std::string_view knownCellCheck = "01 2C ?? D8 51 46 08 78";
+            found.boughtMaps = LiteralNear(knownCellCheck, -0xC);
+            found.secretCells = LiteralNear(knownCellCheck, 8);
+            return found;
+        }
+
+        void Forget()
+        {
+            tables.reset();
+            framesSinceUpdate = 0;
+        }
+
+        std::uint32_t WorkValue(std::uint32_t offset)
+        {
+            constexpr std::uint32_t workMemory = 0x02000000;
+            const std::uint8_t* const value = Cartridge::WorkMemoryBlock(workMemory + offset, sizeof(std::uint32_t));
+            return value ? Read<std::uint32_t>(value) : 0;
+        }
+
+        bool IsWorkByteSet(std::uint32_t offset)
+        {
+            return (WorkValue(offset) & 0xFF) != 0;
+        }
+
+        Edge EdgeFrom(int bits)
+        {
+            return bits == 0 ? Edge::Open : bits == 2 ? Edge::Door : Edge::Wall;
+        }
+
+        int CircleByte(std::uint32_t table, int x, int y)
+        {
+            const std::uint8_t* const value = x < 0 || y < 0 ? nullptr : Cartridge::Rom(table + y * columns + x, 1);
+            return value ? *value : 0;
+        }
+
+        Cell CircleCell(int x, int y)
+        {
+            constexpr std::uint32_t explored = 0x25428;
+            constexpr std::uint32_t hasBoughtMap = 0x25628;
+            constexpr int circleRows = 42;
+            if (y >= circleRows)
+                return {};
+            const auto edge = [](int bits) { return bits == 0 ? Edge::Open : bits == 1 ? Edge::Wall : Edge::Door; };
+            Cell cell;
+            cell.kind = static_cast<Kind>(std::min(CircleByte(tables->walls, x, y) >> 4, 3));
+            cell.left = edge(CircleByte(tables->walls, x - 1, y) >> 2 & 3);
+            cell.top = edge(CircleByte(tables->walls, x, y - 1) & 3);
+            cell.isExplored = cell.kind != Kind::Nothing && WorkValue(explored + y * 8 + (x >> 5) * 4) >> (x & 31) & 1;
+            cell.isKnown = IsWorkByteSet(hasBoughtMap) && CircleByte(tables->cells, x, y) >> 4;
+            return cell;
+        }
+
+        bool IsSecret(int x, int y)
+        {
+            constexpr int mostSecrets = 32;
+            for (int i = 0; tables->secretCells && i < mostSecrets; ++i)
+            {
+                const std::uint8_t* const secret = Cartridge::Rom(tables->secretCells + i * 2, 2);
+                if (!secret || secret[0] == 0)
+                    return false;
+                if (secret[0] == x && secret[1] == y)
+                    return true;
+            }
+            return false;
+        }
+
+        bool IsOnBoughtMap(int information, int x, int y)
+        {
+            if (Cartridge::game == Cartridge::Game::Harmony)
+            {
+                constexpr int firstMap = 0xC;
+                const int region = information >> 6 & 3;
+                return region > 0 && IsWorkByteSet(tables->boughtMaps + firstMap + region);
+            }
+            const int region = information >> 6 & 15;
+            const int map = region <= 1 ? 0 : region == 3 ? 1 : region == 5 ? 2 : -1;
+            return map >= 0 && IsWorkByteSet(tables->boughtMaps + map) && !IsSecret(x, y);
+        }
+
+        int CurrentCastle()
+        {
+            const std::uint8_t* const record = Cartridge::Rom(Room::view.room, 0x24);
+            return record ? Read<std::uint16_t>(record + 0x22) >> 14 & 1 : 0;
+        }
+
+        Cell RecordCell(int x, int y)
+        {
+            constexpr int nothing = 0xFFFF;
+            constexpr std::uint32_t halfSize = 0x140;
+            constexpr int mapRows = 40;
+            const std::uint8_t* const information = Cartridge::Rom(tables->cells + (y * columns + x) * 2, 2);
+            const std::uint8_t* const walls = Cartridge::Rom(tables->walls + (y * columns + x) / 2, 1);
+            if (y >= mapRows || !information || !walls)
+                return {};
+            const int bits = x & 1 ? *walls & 15 : *walls >> 4;
+            Cell cell;
+            cell.left = EdgeFrom(bits & 3);
+            cell.top = EdgeFrom(bits >> 2);
+            const int value = Read<std::uint16_t>(information);
+            if (value == nothing)
+                return cell;
+            cell.kind = value & 0x8000 ? Kind::Save : value & 0x4000 ? Kind::Warp : Kind::Normal;
+            const bool isHarmony = Cartridge::game == Cartridge::Game::Harmony;
+            const std::uint32_t explored = isHarmony ? 0x8C + CurrentCastle() * 4 : 0xB4;
+            cell.isExplored = WorkValue(explored + (x >> 5) * halfSize + y * 8) >> (x & 31) & 1;
+            cell.isKnown = IsOnBoughtMap(value, x, y);
+            return cell;
+        }
+
+        void UpdateCells()
+        {
+            constexpr int updateInterval = 20;
+            if (framesSinceUpdate++ % updateInterval != 0)
+                return;
+            const bool isCircle = Cartridge::game == Cartridge::Game::Circle;
+            firstShown = { columns, rows };
+            lastShown = {};
+            for (int y = 0; y < rows; ++y)
+            {
+                for (int x = 0; x < columns; ++x)
+                {
+                    Cell& cell = cells[static_cast<std::size_t>(y) * columns + x];
+                    cell = isCircle ? CircleCell(x, y) : RecordCell(x, y);
+                    if (!cell.IsShown())
+                        continue;
+                    firstShown = { std::min(firstShown.x, x), std::min(firstShown.y, y) };
+                    lastShown = { std::max(lastShown.x, x), std::max(lastShown.y, y) };
+                }
+            }
+        }
+
+        const Cell& CellAt(int x, int y)
+        {
+            static constexpr Cell nothing;
+            const bool isOnMap = x >= 0 && y >= 0 && x < columns && y < rows;
+            return isOnMap ? cells[static_cast<std::size_t>(y) * columns + x] : nothing;
+        }
+
+        std::optional<Position> RoomPosition()
+        {
+            const std::uint32_t room = Room::view.room;
+            if (Cartridge::game != Cartridge::Game::Circle)
+            {
+                const std::uint8_t* const record = Cartridge::Rom(room, 0x24);
+                const int value = record ? Read<std::uint16_t>(record + 0x22) : 0;
+                return record ? std::optional(Position{ value & 0x7F, value >> 7 & 0x7F }) : std::nullopt;
+            }
+            const std::uint8_t* const sector = Cartridge::Rom(tables->positions + (room >> 8 & 0xFF) * 4, 4);
+            const std::uint8_t* const value = sector ? Cartridge::Rom(Read<std::uint32_t>(sector) + (room & 0xFF) * 2, 2) : nullptr;
+            return value ? std::optional(Position{ value[0], value[1] }) : std::nullopt;
+        }
+
+        std::optional<Position> CurrentPosition()
+        {
+            constexpr int pixelsPerCell = 256;
+            std::optional<Position> position = RoomPosition();
+            if (position)
+            {
+                const Room::View& view = Room::view;
+                position->x += std::clamp(stockWidth / 2 - view.left, 0, view.right - view.left - 1) / pixelsPerCell;
+                position->y += std::clamp(view.scrollY + stockHeight / 2, 0, view.height - 1) / pixelsPerCell;
+            }
+            return position;
+        }
+
+        std::uint16_t FillColor(const Cell& cell)
+        {
+            constexpr std::uint16_t explored = 0x7000;
+            constexpr std::uint16_t known = 0x2108;
+            constexpr std::uint16_t save = 0x001F;
+            constexpr std::uint16_t warp = 0x03FF;
+            if (!cell.isExplored)
+                return known;
+            return cell.kind == Kind::Save ? save : cell.kind == Kind::Warp ? warp : explored;
+        }
+
+        std::optional<std::uint16_t> EdgeColor(const Cell& cell, const Cell& other, Edge edge, bool isGap)
+        {
+            constexpr std::uint16_t wall = 0x7FFF;
+            constexpr std::uint16_t knownWall = 0x4631;
+            constexpr std::uint16_t door = 0x6720;
+            if (!cell.IsShown() && !other.IsShown())
+                return std::nullopt;
+            const bool hasDoorColor = Cartridge::game == Cartridge::Game::Aria;
+            if (edge == Edge::Door && hasDoorColor)
+                return door;
+            if (edge == Edge::Wall || (edge == Edge::Door && !isGap))
+                return cell.isExplored || other.isExplored ? wall : knownWall;
+            return FillColor(cell.IsShown() ? cell : other);
+        }
+
+        void Paint(std::uint8_t* pixel, std::uint16_t color, int opacity)
+        {
+            const auto behind = Read<std::uint16_t>(pixel);
+            int mixed = 0;
+            for (int shift = 0; shift < 15; shift += 5)
+                mixed |= ((color >> shift & 31) * opacity + (behind >> shift & 31) * (100 - opacity)) / 100 << shift;
+            const auto result = static_cast<std::uint16_t>(mixed);
+            std::memcpy(pixel, &result, sizeof(result));
+        }
+
+        bool HasStatusText(int firstRow, int endRow)
+        {
+            constexpr int visibleColumns = stockWidth / 8;
+            const std::uint16_t control = Video::BackgroundControl(0);
+            for (int row = firstRow; row < endRow; ++row)
+                for (int column = 0; column < visibleColumns; ++column)
+                {
+                    const std::uint16_t entry =
+                        Video::MapEntry(0, column + (Video::ScrollX(0) >> 3), row + (Video::ScrollY(0) >> 3));
+                    if (!Video::IsEmptyTile(control, entry))
+                        return true;
+                }
+            return false;
+        }
+
+        bool IsInPlay()
+        {
+            constexpr int statusRows = 5;
+            constexpr int talkEnd = 16;
+            const bool isStatusOn = Video::Register(0) >> 8 & 1;
+            return Room::view.isActive && Room::view.room && isStatusOn && HasStatusText(0, statusRows) &&
+                   !HasStatusText(statusRows, talkEnd);
+        }
+
+        void UpdateSize(bool canClick)
+        {
+            constexpr int stateCount = static_cast<int>(mapViews.size()) + 1;
+            static bool wasClicked = false;
+            const bool isClicked = Look::isStickClicked;
+            if (canClick && isClicked && !wasClicked)
+                viewIndex = (viewIndex + 1) % stateCount;
+            wasClicked = isClicked;
+        }
+
+        void Draw(std::uint8_t* pixels, int pixelStep, int rowStep, Size picture)
+        {
+            constexpr int gap = 4;
+            constexpr int blinkFrames = 16;
+            constexpr std::uint16_t marker = 0x7E7F;
+            static int frame = 0;
+            const Settings::Values settings = Settings::Get();
+            const bool isPlaying = settings.isWide && settings.showMap && IsInPlay();
+            UpdateSize(isPlaying && settings.doesStickClickResizeMap);
+            if (!isPlaying || viewIndex >= static_cast<int>(mapViews.size()))
+                return;
+            const auto& [cells, cellPixels] = mapViews[viewIndex];
+            if (!tables)
+            {
+                tables = FindTables();
+                SPDLOG_INFO("Map tables {:x}, {:x}, {:x}.", tables->walls, tables->cells, tables->positions);
+            }
+            const std::optional<Position> current = tables->walls && tables->cells ? CurrentPosition() : std::nullopt;
+            if (!current)
+                return;
+            UpdateCells();
+            if (firstShown.x > lastShown.x)
+                return;
+            ++frame;
+            const Size shown{ lastShown.x - firstShown.x + 1, lastShown.y - firstShown.y + 1 };
+            const Size size{ std::min(cells.width, shown.width), std::min(cells.height, shown.height) };
+            const Position first{ std::clamp(current->x - size.width / 2, firstShown.x, lastShown.x + 1 - size.width),
+                                  std::clamp(current->y - size.height / 2, firstShown.y, lastShown.y + 1 - size.height) };
+            const int left = picture.width - gap - size.width * cellPixels - 1;
+            const auto paint = [&](int x, int y, std::optional<std::uint16_t> color)
+            {
+                if (color)
+                    Paint(pixels + (gap + y) * rowStep + (left + x) * pixelStep, SideColumns::Fade(*color), settings.mapOpacity);
+            };
+            const auto cellAt = [&](int column, int row) -> const Cell& { return CellAt(first.x + column, first.y + row); };
+            for (int row = 0; row <= size.height; ++row)
+            {
+                for (int column = 0; column <= size.width; ++column)
+                {
+                    const Cell& cell = cellAt(column, row);
+                    const Cell& before = cellAt(column - 1, row);
+                    const Cell& above = cellAt(column, row - 1);
+                    const Cell& corner = cellAt(column - 1, row - 1);
+                    const int x = column * cellPixels;
+                    const int y = row * cellPixels;
+                    const auto isClosed = [](Edge edge) { return edge != Edge::Open; };
+                    const auto cornerColor = isClosed(cell.left)    ? EdgeColor(cell, before, Edge::Wall, false)
+                                             : isClosed(cell.top)   ? EdgeColor(cell, above, Edge::Wall, false)
+                                             : isClosed(above.left) ? EdgeColor(above, corner, Edge::Wall, false)
+                                             : isClosed(before.top) ? EdgeColor(before, corner, Edge::Wall, false)
+                                                                    : EdgeColor(cell, corner, Edge::Open, false);
+                    paint(x, y, cornerColor);
+                    for (int i = 1; i < cellPixels; ++i)
+                    {
+                        const bool isGap = i == cellPixels / 2;
+                        if (row < size.height)
+                            paint(x, y + i, EdgeColor(cell, before, cell.left, isGap));
+                        if (column < size.width)
+                            paint(x + i, y, EdgeColor(cell, above, cell.top, isGap));
+                    }
+                    if (row == size.height || column == size.width || !cell.IsShown())
+                        continue;
+                    for (int i = 1; i < cellPixels; ++i)
+                        for (int k = 1; k < cellPixels; ++k)
+                            paint(x + k, y + i, FillColor(cell));
+                }
+            }
+            if (frame / blinkFrames % 2 != 0)
+                return;
+            constexpr int smallestInsetCell = 4;
+            const int inset = cellPixels < smallestInsetCell ? 0 : 1;
+            for (int y = inset; y <= cellPixels - inset; ++y)
+                for (int x = inset; x <= cellPixels - inset; ++x)
+                    paint((current->x - first.x) * cellPixels + x, (current->y - first.y) * cellPixels + y, marker);
+        }
+    }
+}
+
 namespace Emulator
 {
     namespace
@@ -2451,6 +2893,7 @@ namespace Emulator
                 Room::Forget();
                 Neighbours::Forget();
                 SpriteRange::Forget();
+                Minimap::Forget();
             }
             if (!Cartridge::rom)
                 return;
@@ -2515,6 +2958,7 @@ namespace Emulator
                                     sizeof(std::uint16_t));
                 }
             }
+            Minimap::Draw(pixels, target->pixelStep, target->rowStep, { width, height });
         }
 
         bool Install()
@@ -3202,6 +3646,11 @@ function aar_read_stick()
   return ::g_input ? [::g_input.getRightAnalogStickX(), ::g_input.getRightAnalogStickY()] : [0.0, 0.0];
 }
 
+function aar_read_click()
+{
+  return ::g_input && ::g_input.key(KEY.R3);
+}
+
 function aar_send_stick()
 {
   while (true) {
@@ -3209,6 +3658,7 @@ function aar_send_stick()
     if (!("g_emu_task" in getroottable()) || !::g_emu_task || !("g_input" in getroottable())) continue;
     local stick = ::aar_read_stick();
     ::g_emu_task.setRamValue({}, (stick[0] * 1000).tointeger(), (stick[1] * 1000).tointeger());
+    ::g_emu_task.setRamValue({}, ::aar_read_click() ? 1 : 0, 0);
   }
 }
 
@@ -3288,7 +3738,8 @@ function set2emu_screen_parameter(_systemdata, _emu_task)
             if (isScript("system/script/utils.nut"))
             {
                 std::string script(readStickScript);
-                script.replace(script.find("{}"), 2, std::to_string(Look::stickMessage));
+                for (const int message : { Look::stickMessage, Look::clickMessage })
+                    script.replace(script.find("{}"), 2, std::to_string(message));
                 return std::string(fitMenuScript) + (Look::writeMemoryHook ? script : std::string());
             }
             if (isScript("setting_screen_sys.nut"))
