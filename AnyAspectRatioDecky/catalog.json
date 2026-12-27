@@ -7918,6 +7918,22 @@
       "wine_dll_overrides": ["dinput8=n,b"]
     },
     {
+      "id": "metal-gear-solid",
+      "name": "METAL GEAR SOLID - Master Collection Version - Custom Aspect Ratio",
+      "steam_app_id": "2131630",
+      "install_dir": "MGS1",
+      "executable": "METAL GEAR SOLID.exe",
+      "source": {
+        "kind": "archive",
+        "path": "METAL GEAR SOLID/METAL-GEAR-SOLID-v1.0.0.zip",
+        "sha256": "e3debe12b4829f5be3c1f05786daa4102d98589113b390b12af7fda15a80d959"
+      },
+      "files": ["d3d11.dll", "MGS1_ARFix.asi", "MGS1_ARFix.ini"],
+      "ini_file": "MGS1_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["d3d11=n,b"]
+    },
+    {
       "id": "metal-gear-solid-2",
       "name": "METAL GEAR SOLID 2: Sons of Liberty - Master Collection Version - Custom Aspect Ratio",
       "steam_app_id": "2131640",
