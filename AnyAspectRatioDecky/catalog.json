@@ -7918,6 +7918,24 @@
       "wine_dll_overrides": ["dinput8=n,b"]
     },
     {
+      "id": "metal-gear-solid-4",
+      "name": "METAL GEAR SOLID 4: Guns of the Patriots - Master Collection Version - Custom Aspect Ratio",
+      "steam_app_id": "2492670",
+      "install_dir": "METAL GEAR SOLID 4",
+      "executable": "MGS4/mgs4.exe",
+      "executable_alternatives": ["Launcher/launcher.exe"],
+      "source": {
+        "kind": "archive",
+        "path": "METAL GEAR SOLID 4/METAL-GEAR-SOLID-4-v1.0.0.zip",
+        "sha256": "e41eaea031e9920bf695ca29aa9f12e58707cfe76096e569d0610b7fd4e95053",
+        "destination": "MGS4"
+      },
+      "files": ["MGS4/winmm.dll", "MGS4/MGS4_ARFix.asi", "MGS4/MGS4_ARFix.ini"],
+      "ini_file": "MGS4/MGS4_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["winmm=n,b"]
+    },
+    {
       "id": "daemon-x-machina-titanic-scion-widescreen-fix",
       "name": "Daemon X Machina: Titanic Scion - Widescreen Fix",
       "steam_app_id": "1342490",
