@@ -69,6 +69,10 @@ jobs:
         # Linux build runs on more distros. PySide6's arm64 wheels need glibc 2.39, hence 24.04 for arm64.
         os: [windows-latest, macos-latest, ubuntu-22.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -115,6 +119,14 @@ jobs:
           name: release-desktop-${{ matrix.os }}
           path: AnyAspectRatioDesktop/build/release/*
           if-no-files-found: error
+      - name: Windows Defender scan
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/defender-scan.ps1 AnyAspectRatioDesktop/build/release
+      # Lets anyone check that the file was built here: gh attestation verify <file> -R <repository>
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: AnyAspectRatioDesktop/build/release/*
 
   ios:
     runs-on: macos-latest

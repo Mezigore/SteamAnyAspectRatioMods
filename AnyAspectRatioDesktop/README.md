@@ -27,6 +27,8 @@ Your supported games show up by themselves; turn on **Apply** for a game.
 - **Linux:** start each game once in Steam first, so Proton sets it up; the app then needs nothing more. Games with a native Linux version (such as Celeste) show a launch option to paste into the game's Steam properties.
 - **Games outside Steam:** add their folder under **Settings → Game folders**.
 
+**Blocked on Windows 11?** If the app does not open, or a game starts without its mod, try again with **Smart App Control** turned off. [Why?](../docs/windows-11-smart-app-control.md)
+
 ## How the mods work
 
 Each mod is a small DLL that patches the game engine. Depending on the game, it adds a custom resolution, fixes the aspect ratio and adjusts the FOV, so you see the same view as at 16:9 with more of the scene around it.

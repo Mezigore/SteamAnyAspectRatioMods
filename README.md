@@ -16,6 +16,8 @@ Find your games and apply the fixes automatically:
 - **iPhone / iPad:** [iOS app](./AnyAspectRatioIOS/README.md) (for Madeira)
 - **SteamOS / DroidDeck:** [Decky plugin](./AnyAspectRatioDecky/README.md)
 
+**Blocked on Windows 11?** Try again with **Smart App Control** turned off. [Why?](./docs/windows-11-smart-app-control.md)
+
 ![AnyAspectRatio Decky plugin on Steam Deck](resources/games-tab.jpg?v=4556e8ed)
 
 ## Support
