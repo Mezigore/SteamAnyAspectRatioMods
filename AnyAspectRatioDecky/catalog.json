@@ -7918,6 +7918,23 @@
       "wine_dll_overrides": ["dinput8=n,b"]
     },
     {
+      "id": "metal-gear-solid-3",
+      "name": "METAL GEAR SOLID 3: Snake Eater - Master Collection Version - Custom Aspect Ratio",
+      "steam_app_id": "2131650",
+      "install_dir": "MGS3",
+      "executable": "METAL GEAR SOLID3.exe",
+      "executable_alternatives": ["launcher.exe"],
+      "source": {
+        "kind": "archive",
+        "path": "METAL GEAR SOLID 3/METAL-GEAR-SOLID-3-v1.0.0.zip",
+        "sha256": "1181752a68d1576c171551c62ac5a50351ef6cb12e07f649ece737372b56c3e5"
+      },
+      "files": ["wininet.dll", "MGS3_ARFix.asi", "MGS3_ARFix.ini"],
+      "ini_file": "MGS3_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["wininet=n,b"]
+    },
+    {
       "id": "metal-gear-solid-4",
       "name": "METAL GEAR SOLID 4: Guns of the Patriots - Master Collection Version - Custom Aspect Ratio",
       "steam_app_id": "2492670",
