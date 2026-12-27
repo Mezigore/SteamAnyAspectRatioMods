@@ -49,7 +49,6 @@ Our thanks to the creators of the external mods are in [external/THANKS.md](./ex
 - **p1xel8ted** — [UltrawideFixes](https://github.com/p1xel8ted/UltrawideFixes) for Hollow Knight and Hollow Knight: Silksong.
 - **PhantomGamers** — [SUWSF](https://github.com/PhantomGamers/SUWSF), used by the Daemon X Machina patches.
 - **Yuki** — [Daemon X Machina: Titanic Scion Widescreen Fix](https://yuki.pet/daemon-x-machina-titanic-scion-widescreen-fix/).
-- **m.vico** — Keyblade Masters Ultrawide for [Kingdom Hearts III](https://www.nexusmods.com/kingdomhearts3/mods/2553): [Ko-fi](https://ko-fi.com/mvico42517).
 - **rebtd7** — [FF13Fix](https://github.com/rebtd7/FF13Fix), based on OneTweakNG by Nucleoprotein.
 - **Nozomi Miyamori** — [NGS2 NM Plugin](https://github.com/nm004/ngs2-nm-plugin) for Ninja Gaiden Sigma 2.
 - **Fiend Busa** — [Black Mod](https://www.nexusmods.com/ninjagaidenmastercollection/mods/37) for Ninja Gaiden Sigma 2.
@@ -173,7 +172,7 @@ The [MIT License](./LICENSE) applies only to original code and documentation aut
 | Judgment | Lyall | [2058180](https://store.steampowered.com/app/2058180) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
 | KINGDOM HEARTS -HD 1.5+2.5 ReMIX- | TLin-Y | [2552430](https://store.steampowered.com/app/2552430) | [v1.0.2](./Kingdom%20Hearts%20HD%201.5-2.5%20ReMIX/Kingdom-Hearts-HD-1.5-2.5-ReMIX-v1.0.2.zip) | 2026-12-26 | [README](./Kingdom%20Hearts%20HD%201.5-2.5%20ReMIX/README.md) |
 | KINGDOM HEARTS HD 2.8 Final Chapter Prologue | TLin-Y | [2552440](https://store.steampowered.com/app/2552440) | [v1.0.1](./Kingdom%20Hearts%20HD%202.8%20Final%20Chapter%20Prologue/Kingdom-Hearts-HD-2.8-v1.0.1.zip) | 2026-12-26 | [README](./Kingdom%20Hearts%20HD%202.8%20Final%20Chapter%20Prologue/README.md) |
-| KINGDOM HEARTS III | m.vico | [2552450](https://store.steampowered.com/app/2552450) | [v1.0.1](./external/mvico/Keyblade%20Masters%20Ultrawide%20-%20KH3/Keyblade%20Masters%20Ultrawide%20KH3%202553%201.0.1.zip) | 2026-06-05 | [Keyblade Masters Ultrawide](https://www.nexusmods.com/kingdomhearts3/mods/2553) |
+| KINGDOM HEARTS III | TLin-Y | [2552450](https://store.steampowered.com/app/2552450) | [v1.0.0](./Kingdom%20Hearts%20III/Kingdom-Hearts-III-v1.0.0.zip) | 2026-12-26 | [README](./Kingdom%20Hearts%20III/README.md) |
 | LEGO Batman: Legacy of the Dark Knight | Lyall | [2215200](https://store.steampowered.com/app/2215200) | [v0.0.4](./external/Lyall/LEGOBatmanLotDKFix/LEGOBatmanLotDKFix_0.0.4.zip) | 2026-09-17 | [LEGOBatmanLotDKFix](https://codeberg.org/Lyall/LEGOBatmanLotDKFix) |
 | Life is Strange 2 | TLin-Y | [532210](https://store.steampowered.com/app/532210) | [v1.0.0](./Life%20is%20Strange%202/Life-is-Strange-2-v1.0.0.zip) | 2026-11-24 | [README](./Life%20is%20Strange%202/README.md) |
 | Life is Strange: Before the Storm Remastered | TLin-Y | [1265930](https://store.steampowered.com/app/1265930) | [v1.0.0](./Life%20is%20Strange%20Before%20the%20Storm%20Remastered/Life-is-Strange-Before-the-Storm-Remastered-v1.0.0.zip) | 2026-11-24 | [README](./Life%20is%20Strange%20Before%20the%20Storm%20Remastered/README.md) |

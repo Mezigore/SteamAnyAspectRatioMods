@@ -7864,39 +7864,21 @@
       "wine_dll_overrides": ["dinput8=n,b"]
     },
     {
-      "id": "kingdom-hearts-iii-keyblade-masters-ultrawide",
-      "name": "KINGDOM HEARTS III - Keyblade Masters Ultrawide",
+      "id": "kingdom-hearts-iii",
+      "name": "KINGDOM HEARTS III - Custom Aspect Ratio",
       "steam_app_id": "2552450",
       "install_dir": "KINGDOM HEARTS III",
       "executable": "KINGDOM HEARTS III/Binaries/Win64/KINGDOM HEARTS III.exe",
       "source": {
         "kind": "archive",
-        "path": "external/mvico/Keyblade Masters Ultrawide - KH3/Keyblade Masters Ultrawide KH3 2553 1.0.1.zip",
-        "sha256": "743090a3de0a71c5cd844ccf290da24044f15f7d81fa8fb259983987507d909f",
+        "path": "Kingdom Hearts III/Kingdom-Hearts-III-v1.0.0.zip",
+        "sha256": "31a2e86029f458de831b9112d996ab8e83650ebbf07f00f2d3cbbb59ef2b5cb7",
         "destination": "KINGDOM HEARTS III/Binaries/Win64"
       },
-      "files": [
-        "KINGDOM HEARTS III/Binaries/Win64/d3d11.dll",
-        "KINGDOM HEARTS III/Binaries/Win64/KH3-UW.asi",
-        "KINGDOM HEARTS III/Binaries/Win64/KH3-UW-config.ini"
-      ],
-      "wine_dll_overrides": ["d3d11=n,b"],
-      "credits": [
-        {
-          "name": "m.vico",
-          "support": [
-            {
-              "label": "KH3",
-              "url": "https://www.nexusmods.com/kingdomhearts3/mods/2553"
-            },
-            {
-              "label": "Ko-fi",
-              "url": "https://ko-fi.com/mvico42517"
-            }
-          ]
-        }
-      ],
-      "ini_file": "KINGDOM HEARTS III/Binaries/Win64/KH3-UW-config.ini"
+      "files": ["KINGDOM HEARTS III/Binaries/Win64/dinput8.dll", "KINGDOM HEARTS III/Binaries/Win64/KH3_ARFix.asi", "KINGDOM HEARTS III/Binaries/Win64/KH3_ARFix.ini"],
+      "ini_file": "KINGDOM HEARTS III/Binaries/Win64/KH3_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["dinput8=n,b"]
     },
     {
       "id": "daemon-x-machina-titanic-scion-widescreen-fix",
