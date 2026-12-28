@@ -555,6 +555,34 @@ namespace Look
             return first <= last ? std::clamp(offset, first, last) : (first + last) / 2;
         }
 
+        int LayerOffset(float speed)
+        {
+            return static_cast<int>(std::lround(x * speed));
+        }
+
+        class HeldLayer
+        {
+        public:
+            void Update(int view, int layer, float speed)
+            {
+                const int place = layer + LayerOffset(speed);
+                const bool isViewHeld = x != 0 && view == lastView;
+                shown = isViewHeld ? std::clamp(shown, place - 1, place + 1) : place;
+                lastView = view;
+                correction = shown - place;
+            }
+
+            int Correction() const
+            {
+                return correction;
+            }
+
+        private:
+            int lastView = 0;
+            int shown = 0;
+            int correction = 0;
+        };
+
         void Update(bool canLook, Size screen, Range horizontal, Range vertical, int margin)
         {
             using Clock = std::chrono::steady_clock;
@@ -2151,6 +2179,7 @@ namespace SideColumns
         };
 
         std::array<Parallax, 4> parallaxes;
+        std::array<Look::HeldLayer, 4> heldLayers;
 
         Speed ExpectedSpeed(int background)
         {
@@ -2209,6 +2238,14 @@ namespace SideColumns
             previous = camera;
         }
 
+        void HoldLayers()
+        {
+            const int view = Look::x - Room::view.left;
+            for (int background = 1; background < 4; ++background)
+                if (const std::optional<Offset> layer = LayerPosition(background))
+                    heldLayers[background].Update(view, layer->x, parallaxes[background].shown.x);
+        }
+
         Offset LayerLook(int background)
         {
             if (!Look::IsActive())
@@ -2216,7 +2253,7 @@ namespace SideColumns
             if (Room::view.motions[background] == Room::Motion::WithRoom)
                 return { Look::x, Look::y };
             const Speed& speed = parallaxes[background].shown;
-            return { static_cast<int>(std::lround(Look::x * speed.x)), static_cast<int>(std::lround(Look::y * speed.y)) };
+            return { Look::LayerOffset(speed.x) + heldLayers[background].Correction(), static_cast<int>(std::lround(Look::y * speed.y)) };
         }
 
         int StatusColor(int screenX, int line)
@@ -3056,6 +3093,7 @@ namespace Emulator
                 {
                     StartFrame();
                     SideColumns::MeasureParallax();
+                    SideColumns::HoldLayers();
                     SideColumns::PrepareRows();
                     for (int above = -SideColumns::marginY; above < 0; ++above)
                         SideColumns::DrawLine(above);
@@ -3324,6 +3362,8 @@ namespace DraculaX
             layer.bitsPerPixel = background == 2 ? 2 : 4;
         }
 
+        Look::HeldLayer heldLayer;
+
         void MeasureParallax(bool isNewRoom)
         {
             constexpr int reliableDistance = 64;
@@ -3351,7 +3391,7 @@ namespace DraculaX
                 return { Look::x, Look::y };
             if (!layers[background].hasLayout)
                 return {};
-            return { static_cast<int>(std::lround(Look::x * parallaxX)), static_cast<int>(std::lround(Look::y * parallaxY)) };
+            return { Look::LayerOffset(parallaxX) + heldLayer.Correction(), static_cast<int>(std::lround(Look::y * parallaxY)) };
         }
 
         void StartFrame()
@@ -3388,6 +3428,7 @@ namespace DraculaX
             const int cameraY = layers[0].camera.y;
             Look::Update(isActive, { stockWidth, stockHeight }, { room.left - camera, room.right - stockWidth - camera },
                          { WorkMemory(roomTop) - cameraY, WorkMemory(roomBottom) - cameraY }, margin);
+            heldLayer.Update(camera + Look::x, layers[1].camera.x, parallaxX);
             if (isActive != wasActive || (isActive && (room.left != previous.left || room.right != previous.right)))
                 SPDLOG_INFO("Dracula X view {} ({} to {}), background layout {}.", isActive ? "on" : "off", room.left, room.right,
                             layers[1].hasLayout);

@@ -181,8 +181,8 @@
       "executable": "game.exe",
       "source": {
         "kind": "archive",
-        "path": "Castlevania Advance Collection/Castlevania-Advance-Collection-v1.2.0.zip",
-        "sha256": "f3feb14fe25993e8f5e6d23fb563b172c386b9ce33c48f9aea12626e02bc741b"
+        "path": "Castlevania Advance Collection/Castlevania-Advance-Collection-v1.2.1.zip",
+        "sha256": "7fba7266d68959951bf7984379fabff185594f077cac8eea24104133d624c44b"
       },
       "files": ["winmm.dll", "AdvanceCollection_ARFix.asi", "AdvanceCollection_ARFix.ini"],
       "ini_file": "AdvanceCollection_ARFix.ini",
