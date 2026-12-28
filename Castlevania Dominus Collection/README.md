@@ -26,62 +26,65 @@ Edit `Width` and `Height` in `DominusCollection_ARFix.ini`. The default is 1280x
 
 ## Controls
 
-| Button | What it does |
-|---|---|
-| Right stick | Look around the room |
-| Right stick click | Make the map larger, click again for normal |
-| SELECT | Switch between status, map, both and nothing |
-| R2 | Touch screen. The right stick then moves the touch cursor for a moment. |
-| F9 | Show or hide the map and status |
+- Right stick: look around the room. Only with the wide picture, not on a 4:3 screen with `WideMode = Auto`.
+- Right stick click: make the map larger, click again for normal.
+- SELECT: switch between status, map, both and nothing.
+- R2: touch screen. The right stick then moves the touch cursor for a moment.
+- F9: show or hide the map and status.
 
 If the right stick click does nothing, pick the official controller layout for this game in Steam.
 
-## Start straight in a game
+## Start a game directly
 
 The logos and the opening movie are skipped. To skip the collection menu too, set `Game` in `DominusCollection_ARFix.ini`:
 
-| `Game =` | Starts |
-|---|---|
-| `0` | Collection menu (default) |
-| `1` | Dawn of Sorrow |
-| `2` | Portrait of Ruin |
-| `3` | Order of Ecclesia |
-| `4` | Haunted Castle |
-| `5` | Haunted Castle Revisited |
+- `0`: collection menu (default)
+- `1`: Dawn of Sorrow
+- `2`: Portrait of Ruin
+- `3`: Order of Ecclesia
+- `4`: Haunted Castle
+- `5`: Haunted Castle Revisited
 
 Set `LoadLatestSave = true` to also load your latest save state of that game.
 
 ## Settings
 
-Change these in `DominusCollection_ARFix.ini`.
+All settings are in `DominusCollection_ARFix.ini`.
 
-`WideMode` sets how wide the picture is:
+`WideMode` turns the wide picture on or off:
 
-| `WideMode =` | Picture |
-|---|---|
-| `Auto` | Follows your screen. Wider than 4:3 shows more of the game, a 4:3 screen gets the original picture (default) |
-| `Wide` | Always 16:9 or wider. A 4:3 or 16:10 screen gets black bars |
-| `False` | The original 4:3 picture on every screen, still with the map and status over it |
+- `Auto`: the mod decides by your screen. Wider than 4:3 is the same as `Wide`, 4:3 gets the original picture with the map and status over it, without the right stick camera. This is the default.
+- `Wide`: always the wide picture, with all the wide settings below.
+- `False`: the original 4:3 picture on every screen. The map and status still lie over it, and the wide settings below do nothing.
 
-Everything else:
+Wide settings:
 
-| I want to | Set |
-|---|---|
-| Play the original 4:3 picture, with the map and status beside it | `Mode = SideBySide` |
-| Keep my character in the middle at the ends of a room, and see the next room there | `StopAtRoomEdges = false` |
-| Put the health bar further out on an ultrawide screen (not in the original Haunted Castle) | `HudAspectRatio = 21:9`, `32:9`, `48:9` or `Screen` |
-| Hide the rooms next to mine | `ShowNeighbours = false` |
-| Make those rooms darker | `NeighbourBrightness = 60` |
-| Always show the status, also on 4:3 and 16:10 | `ShowStatus = Always` |
-| Start without the map and status | `ShowOverlay = false` |
-| Make the map and status bigger or smaller | `OverlayWidth`, `OverlayWidth4x3` |
-| Keep the map in the middle of its panel, as in the original | `AlignMap = false` |
-| Make them more or less see-through | `OverlayOpacity` |
-| Look further with the right stick | `LookDistance = 100` |
-| Use the right stick and SELECT as in the original | `LookAround = false`, `ClickResizesMap = false`, `SelectCyclesOverlay = false` |
-| See more of the level at the sides in the original Haunted Castle (experimental, some glitches) | `ExperimentalWide = true` |
-| Leave the picture black past the ends of a Haunted Castle level | `MirrorLevelEnds = false` |
-| See the logos and the opening movie | `Skip = false` |
+- `LookAround`: `true` lets the right stick look around the room, `false` turns that off.
+- `LookDistance`: how far the right stick looks, from `0` to `100`. The default is `50`, half a screen.
+- `StopAtRoomEdges`: `true` stops the view at the ends of a room, as in the original. `false` keeps your character in the middle, and you see the next room there.
+- `ShowNeighbours`: `true` shows the rooms next to the current one, `false` leaves those areas black.
+- `NeighbourBrightness`: how bright those rooms are, from `0` to `100`. The default is `100`.
+- `HudAspectRatio`: where the health bar sits on an ultrawide screen. `16:9` is the default, `21:9`, `32:9` and `48:9` put it further out, `Screen` puts it at the edge of the screen. Not for the original Haunted Castle.
+- `ExperimentalWide`: `true` shows more of the level at the sides in the original Haunted Castle, with some glitches. The default is `false`.
+- `MirrorLevelEnds`: `true` continues the picture past the ends of a Haunted Castle level, `false` leaves it black.
+
+Map and status:
+
+- `Mode`: `Overlay` lays them over the picture. `SideBySide` puts them beside the original 4:3 picture.
+- `ShowOverlay`: `false` starts without them.
+- `ShowMap` and `ShowStatus`: `Always`, `Widescreen` (only on 16:9 and wider) or `Never`.
+- `OverlayWidth` and `OverlayWidth4x3`: how large they are, in percent.
+- `OverlayOpacity`: how solid they are, from `0` to `100`. The default is `80`.
+- `OverlayAtScreenEdge`: `true` puts them at the edges of an ultrawide screen, `false` inside the area of `HudAspectRatio`.
+- `AlignMap`: `false` keeps the map in the middle of its panel, as in the original.
+- `SelectCyclesOverlay`: `false` keeps the SELECT button as in the original.
+
+Other settings:
+
+- `ClickResizesMap`: `true` lets a click of the right stick resize the map, `false` turns that off.
+- `Skip`: `false` plays the logos and the opening movie.
+
+Restart the game after changing the resolution, `WideMode`, `ExperimentalWide`, `Skip` or `Game`.
 
 What they look like:
 

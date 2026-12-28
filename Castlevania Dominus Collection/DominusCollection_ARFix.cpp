@@ -389,14 +389,23 @@ namespace Layout
 
         using Screens = std::array<Screen, 3>;
 
+        bool IsWidePicture(Size window, const Settings::Values& settings)
+        {
+            using Settings::WideMode;
+            constexpr float tolerance = 0.01f;
+            const float aspect = static_cast<float>(window.width) / static_cast<float>(window.height);
+            return settings.wideMode == WideMode::Always || (settings.wideMode == WideMode::Auto && aspect > screenAspect + tolerance);
+        }
+
         constexpr float widescreenAspect = 16.0f / 9.0f;
+        constexpr float narrowestWideAspect = 16.0f / 10.0f;
 
         float PictureAspect(float windowAspect, float stockAspect, const Settings::Values& settings)
         {
             using Settings::WideMode;
             if (settings.wideMode == WideMode::Off)
                 return stockAspect;
-            return settings.wideMode == WideMode::Always ? std::max(windowAspect, widescreenAspect) : windowAspect;
+            return settings.wideMode == WideMode::Always ? std::max(windowAspect, narrowestWideAspect) : windowAspect;
         }
 
         Screens FillWide(float width, float height, float mainWidth)
@@ -4751,7 +4760,7 @@ namespace WideView
             const bool isPointing = context.rdi & pointing;
             const Point stick = isPointing ? Point{} : StickPosition(context.rdi);
             const bool isCursorUsed = IsTouchCursorUsed(isPointing || context.rdi & touch, stick.x != 0.0f || stick.y != 0.0f);
-            const bool canLook = isInControl && settings.doesStickLook && !isCursorUsed;
+            const bool canLook = isInControl && settings.doesStickLook && Layout::IsWidePicture(window, settings) && !isCursorUsed;
             MoveLook(canLook ? stick : Point{}, settings);
             if (canLook)
                 context.rdi &= ~stickKeys;
