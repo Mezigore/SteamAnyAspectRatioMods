@@ -1183,8 +1183,8 @@
       "executable": "OriDE.exe",
       "source": {
         "kind": "archive",
-        "path": "Ori and the Blind Forest Definitive Edition/Ori-and-the-Blind-Forest-Definitive-Edition-v1.1.0.zip",
-        "sha256": "b299b14a65ca41496783ebe2243dc5298ed28f19932a1d71b2604fb4cd89515e"
+        "path": "Ori and the Blind Forest Definitive Edition/Ori-and-the-Blind-Forest-Definitive-Edition-v1.1.1.zip",
+        "sha256": "bfd793404047abf30d51133985375fbd1892966f73a89ddae20ac4df03d65042"
       },
       "files": ["oriDE_Data/Managed/Assembly-CSharp.dll", "winmm.dll", "Ori1_ARFix.asi", "Ori1_ARFix.ini"],
       "backups": [

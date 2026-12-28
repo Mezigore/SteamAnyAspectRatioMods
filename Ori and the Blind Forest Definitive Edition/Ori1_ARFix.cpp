@@ -32,6 +32,14 @@ namespace
     int iTargetHeight = 800;
     float fHardcodedAR = 1.6f;
 
+    void SetDpiAware()
+    {
+        using SetContext_t = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+        auto user32 = GetModuleHandleW(L"user32.dll");
+        auto setContext = reinterpret_cast<SetContext_t>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        if (!setContext || !setContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
+    }
+
     void InitializeLogging()
     {
         WCHAR dllPath[MAX_PATH] = {};
@@ -56,7 +64,7 @@ namespace
             spdlog::flush_on(spdlog::level::debug);
             spdlog::set_level(spdlog::level::debug);
 
-            SPDLOG_INFO("Guacamelee! 1 (32-bit) Borderless & AR Fix Initialized.");
+            SPDLOG_INFO("Ori and the Blind Forest: Definitive Edition - Borderless & AR Fix Initialized.");
         } catch (...) {}
     }
 
@@ -80,9 +88,11 @@ namespace
             SPDLOG_INFO("Config file not found. Created default Ori1_ARFix.ini");
         }
 
-        if (iTargetHeight > 0) {
-            fHardcodedAR = static_cast<float>(iTargetWidth) / static_cast<float>(iTargetHeight);
+        if (iTargetWidth <= 0 || iTargetHeight <= 0) {
+            iTargetWidth = GetSystemMetrics(SM_CXSCREEN);
+            iTargetHeight = GetSystemMetrics(SM_CYSCREEN);
         }
+        fHardcodedAR = static_cast<float>(iTargetWidth) / static_cast<float>(iTargetHeight);
 
         SPDLOG_INFO("Config Loaded -> Target Resolution: {}x{}, Aspect Ratio: {:.5f}",
                     iTargetWidth, iTargetHeight, fHardcodedAR);
@@ -149,6 +159,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID)
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
         thisModule = hModule;
+        SetDpiAware();
         if (HANDLE mainHandle = CreateThread(nullptr, 0, SetupThread, nullptr, 0, nullptr)) {
             CloseHandle(mainHandle);
         }

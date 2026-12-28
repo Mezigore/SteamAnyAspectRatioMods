@@ -10,8 +10,6 @@ The game has no ultrawide resolutions in its menu, so the mod also forces the wi
 1. Close the game. Back up `oriDE_Data\Managed\Assembly-CSharp.dll`
    as `Assembly-CSharp.dll.oride-original.bak`.
 2. Extract the ZIP beside `oriDE.exe`, merging folders.
-3. Windows with display scaling above 100%: right-click `oriDE.exe` -> Properties -> Compatibility ->
-   Change high DPI settings -> tick "Override high DPI scaling behavior" (Application).
 
 ## SteamOS / Winlator
 
@@ -29,6 +27,8 @@ Edit `Ori1_ARFix.ini`, then restart:
 
 ```ini
 [Resolution]
-Width = 2560
+Width = 1280
 Height = 800
 ```
+
+The default is 16:10 (1280x800). Set both to `0` for borderless fullscreen at your desktop resolution.
