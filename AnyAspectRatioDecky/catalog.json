@@ -163,6 +163,7 @@
       "steam_app_id": "4231820",
       "install_dir": "Castlevania Belmont's Curse",
       "executable": "Castlevania Belmont's Curse.exe",
+      "executable_alternatives": ["Castlevania Belmont's Curse Demo.exe"],
       "source": {
         "kind": "archive",
         "path": "Castlevania Belmont's Curse/Castlevania-Belmonts-Curse-v1.0.0.zip",

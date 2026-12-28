@@ -84,6 +84,7 @@ Special thanks to everyone below for supporting these open-source fixes:
 
 - Adrenadylan
 - SanjiSasuke
+- Mike
 - woasnoafloaf
 - G3dE0nn
 
