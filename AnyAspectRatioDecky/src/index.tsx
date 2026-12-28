@@ -1,5 +1,7 @@
 import {
   staticClasses,
+  DialogButton,
+  Focusable,
   PanelSection,
   PanelSectionRow,
 } from "@decky/ui";
@@ -84,7 +86,9 @@ function Content() {
     <>
       <PanelSection>
         <PanelSectionRow>
-          <div
+          {/* DialogButtons in a Focusable: plain <button>s are skipped by gamepad navigation. */}
+          <Focusable
+            flow-children="horizontal"
             style={{
               display: "flex",
               gap: "8px",
@@ -92,7 +96,7 @@ function Content() {
             }}
           >
             {tabs.map((t) => (
-              <button
+              <DialogButton
                 key={t.id}
                 aria-pressed={tab === t.id}
                 onClick={() => {
@@ -100,20 +104,19 @@ function Content() {
                   if (t.id === "games") setCheckRequest((request) => request + 1);
                 }}
                 style={{
-                  flex: 1,
-                  padding: "8px 12px",
-                  backgroundColor: tab === t.id ? "rgba(255,255,255,0.2)" : "transparent",
-                  border: "1px solid rgba(255,255,255,0.3)",
-                  borderRadius: "4px",
-                  color: "white",
-                  cursor: "pointer",
+                  flex: "1 1 0",
+                  minWidth: 0,
+                  height: "36px",
+                  padding: "0 4px",
                   fontSize: "0.9em",
+                  // An underline marks the open tab; a background colour would hide Steam's focus highlight.
+                  boxShadow: tab === t.id ? "inset 0 -3px 0 #1a9fff" : "none",
                 }}
               >
                 {t.label}
-              </button>
+              </DialogButton>
             ))}
-          </div>
+          </Focusable>
         </PanelSectionRow>
         {checkingCatalog && (
           <PanelSectionRow>
@@ -137,9 +140,14 @@ function Content() {
           </PanelSectionRow>
         )}
       </PanelSection>
-      <div style={{ display: tab === "games" ? "block" : "none" }}>
+      {/* The Games tab stays mounted while hidden so scans and mod changes carry on, but its buttons
+          must leave Steam's navigation: otherwise the D-pad gets stuck on the other tabs. */}
+      <Focusable
+        style={{ display: tab === "games" ? "block" : "none" }}
+        {...{ childFocusDisabled: tab !== "games" }}
+      >
         <GamesTab dataRevision={dataRevision} hiddenRevision={hiddenRevision} scanRequest={scanRequest} offlineMode={offlineMode} />
-      </div>
+      </Focusable>
       {tab === "mods" && (
         <ModsTab onDataChanged={onDataChanged} />
       )}

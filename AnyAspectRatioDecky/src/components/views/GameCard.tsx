@@ -1,4 +1,4 @@
-import { ButtonItem, DialogButton, Navigation, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { ButtonItem, DialogButton, Focusable, Navigation, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { HIGHLIGHT_YELLOW, MOD_LOG_BUTTON_STYLE } from "../../services/formatters";
 import { openAuthorPage } from "../../services/modals";
 import { DESKTOP_ACTIONS } from "../../services/platform";
@@ -6,9 +6,8 @@ import { applyBlocked, needsWindowsBuild, type SupportedGame } from "../../servi
 import { GameTitle } from "./GameDetails";
 import { t } from "../../i18n";
 
-const DESKTOP_BUTTON_STYLE = { flex: "1 1 0", minWidth: 0, height: "36px", padding: "4px" };
-const DECK_BUTTON_STYLE = { flex: "0 0 30%", height: "36px", padding: "4px" };
-const ACTION_BUTTON_STYLE = DESKTOP_ACTIONS ? DESKTOP_BUTTON_STYLE : DECK_BUTTON_STYLE;
+// minWidth 0: Steam's DialogButton has a 160px minimum, so two of them overflow the 300px Quick Access panel.
+const ACTION_BUTTON_STYLE = { flex: "1 1 0", minWidth: 0, height: "36px", padding: "4px" };
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 type Props = {
@@ -115,10 +114,10 @@ export function GameCard({
         </PanelSectionRow>
       )}
       <PanelSectionRow>
-        <div style={{ display: "flex", gap: "8px", justifyContent: "center", width: "100%" }}>
+        <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", justifyContent: "center", width: "100%" }}>
           {DESKTOP_ACTIONS && (
             <DialogButton
-              style={DESKTOP_BUTTON_STYLE}
+              style={ACTION_BUTTON_STYLE}
               onClick={() => DESKTOP_ACTIONS?.openFolder(game)}
               disabled={!game.game_path}
             >
@@ -150,7 +149,7 @@ export function GameCard({
                 </DialogButton>
               )}
               <DialogButton
-                style={game.manual && !DESKTOP_ACTIONS ? { ...DECK_BUTTON_STYLE, flex: "0 0 60%" } : ACTION_BUTTON_STYLE}
+                style={game.manual && !DESKTOP_ACTIONS ? { ...ACTION_BUTTON_STYLE, flex: "0 0 60%" } : ACTION_BUTTON_STYLE}
                 onClick={() => authorPage ? Navigation.NavigateToExternalWeb(authorPage) : onReadme(game)}
                 disabled={readmeLoading}
               >
@@ -160,22 +159,22 @@ export function GameCard({
           )}
           {DESKTOP_ACTIONS?.showArgs && (game.launch_wrapper || game.wine_dll_overrides.length > 0) && (
             <DialogButton
-              style={DESKTOP_BUTTON_STYLE}
+              style={ACTION_BUTTON_STYLE}
               onClick={() => DESKTOP_ACTIONS?.showArgs?.(game)}
               disabled={!game.game_path}
             >
               {t("Args")}
             </DialogButton>
           )}
-        </div>
+        </Focusable>
       </PanelSectionRow>
       {game.manual ? (
         <PanelSectionRow>
           {log ? (
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
+            <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
               <div style={{ flex: 1 }}>{t("Manual install — see the ReadMe")}</div>
               {log}
-            </div>
+            </Focusable>
           ) : <div>{t("Manual install — see the ReadMe")}</div>}
         </PanelSectionRow>
       ) : (
@@ -191,10 +190,10 @@ export function GameCard({
           )}
           <PanelSectionRow>
             {log ? (
-              <div style={{ display: "flex", alignItems: "center", gap: "16px", width: "100%" }}>
+              <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "16px", width: "100%" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>{toggle}</div>
                 {log}
-              </div>
+              </Focusable>
             ) : toggle}
           </PanelSectionRow>
           {game.file_status === "partial" && (

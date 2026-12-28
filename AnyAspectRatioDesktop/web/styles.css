@@ -77,6 +77,7 @@ html, body {
   background: transparent !important;
   border: 0 !important;
   border-radius: 6px !important;
+  box-shadow: none !important;
   font: inherit !important;
   font-weight: 600 !important;
 }

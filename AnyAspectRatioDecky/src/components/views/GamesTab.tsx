@@ -1,6 +1,7 @@
 ﻿import {
   ButtonItem,
   DialogButton,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   showModal,
@@ -670,7 +671,7 @@ function GamesTab({ dataRevision, hiddenRevision = 0, scanRequest = 0, offlineMo
       )}
       {!selectedGame && gameGroups.length > 0 && (
         <PanelSectionRow>
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
+          <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
             <div style={{ flex: 1, minWidth: 0 }}><GameFilter value={filter} onChange={setFilter} /></div>
             <DialogButton
               aria-label={sortBy === "installed" ? t("Newest first") : t("By name")}
@@ -679,7 +680,7 @@ function GamesTab({ dataRevision, hiddenRevision = 0, scanRequest = 0, offlineMo
             >
               {sortBy === "installed" ? "🕒" : "A-Z"}
             </DialogButton>
-          </div>
+          </Focusable>
         </PanelSectionRow>
       )}
       {!selectedGame && filter.trim() && (

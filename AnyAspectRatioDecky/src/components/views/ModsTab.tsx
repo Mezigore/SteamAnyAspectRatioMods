@@ -3,6 +3,7 @@ import {
   ButtonItem,
   ConfirmModal,
   DialogButton,
+  Focusable,
   Navigation,
   PanelSection,
   PanelSectionRow,
@@ -122,13 +123,13 @@ function GuidePage({ guide, onOpen, onBack }: { guide: Guide; onOpen: (guide: Gu
         <ButtonItem layout="below" onClick={onBack}>{t("Back")}</ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={{ display: "flex", gap: "8px", width: "100%" }}>
+        <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", width: "100%" }}>
           {others.map((item) => (
             <DialogButton key={item.id} style={GUIDE_BUTTON_STYLE} onClick={() => onOpen(item)}>
               {item.title}
             </DialogButton>
           ))}
-        </div>
+        </Focusable>
       </PanelSectionRow>
       <PanelSectionRow>
         <GuideView guide={guide} />
@@ -279,7 +280,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
                 <div style={{ fontSize: "15px", fontWeight: "bold", overflowWrap: "anywhere" }}>{author.name}</div>
                 <div style={{ fontSize: "12px", opacity: 0.85 }}><AppliedCount applied={applied} total={author.mod_count} /></div>
               </DialogButton>
-              <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              <Focusable flow-children="horizontal" style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
                 {links.map((link) => (
                   <DialogButton
                     key={link.url}
@@ -294,7 +295,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
                     {link.label}
                   </DialogButton>
                 ))}
-              </div>
+              </Focusable>
               {author.name === "TLin-Y" && (
                 <div
                   style={{

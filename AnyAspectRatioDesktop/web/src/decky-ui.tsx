@@ -33,21 +33,30 @@ export function PanelSectionRow({ children }: { children?: ReactNode }) {
   return <div className="aar-row">{children}</div>;
 }
 
+/** Steam's gamepad focus container; the browser handles focus here, so a plain div is enough. */
+export function Focusable({ children, style, className }: {
+  children?: ReactNode; style?: CSSProperties; className?: string; "flow-children"?: string;
+}) {
+  return <div className={className} style={style}>{children}</div>;
+}
+
 type ButtonProps = {
   children?: ReactNode;
   onClick?: (event: MouseEvent) => void;
   disabled?: boolean;
   style?: CSSProperties;
   className?: string;
+  "aria-pressed"?: boolean;
 };
 
-export function DialogButton({ children, onClick, disabled, style, className }: ButtonProps) {
+export function DialogButton({ children, onClick, disabled, style, className, "aria-pressed": pressed }: ButtonProps) {
   return (
     <button
       type="button"
       className={`aar-button ${className ?? ""}`}
       style={style}
       disabled={disabled}
+      aria-pressed={pressed}
       onClick={onClick}
     >
       {children}
