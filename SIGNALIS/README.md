@@ -22,7 +22,7 @@ WINEDLLOVERRIDES="winhttp=n,b" %command%
 
 ## macOS
 
-The mod needs the Windows version of the game. On macOS Steam with NotProton: Properties > Compatibility > pick a CrossOver version. Windows Steam in CrossOver or CrossOver Preview already runs the Windows version. CrossOver Preview (CrossArch, not Wine) needs no Wine DLL override; with NotProton or a CrossOver bottle, the AnyAspectRatio desktop app sets it on Apply.
+The mod needs the Windows version of the game. On macOS Steam with NotProton: Properties > Compatibility > pick a CrossOver version. Windows Steam in CrossOver or CrossOver Preview already runs the Windows version. CrossOver Preview (CrossArch, not Wine) needs no Wine DLL override. With NotProton or a CrossOver bottle, the AnyAspectRatio desktop app sets it on Apply.
 
 ## Settings
 
@@ -30,22 +30,26 @@ Edit `SIGNALIS_ARFix.ini`:
 
 ```ini
 [Resolution]
-Width = 1280
-Height = 800
+Width = 1
+Height = 1
 
 [View]
 Zoom = 1.0
 AutoZoom = true
-AutoZoomDarkRooms = false
+AutoZoomKey = F9
+AutoZoomOut = auto
 
 [Intro]
 Skip = true
 ```
 
-- `Width`, `Height`: screen resolution. `0` = use your screen resolution. The in-game resolution setting is ignored
-- `Zoom`: how much of the world you see, 0.5 to 2.0; above 1.0 shows more
-- `AutoZoom`: zoom in on each room so it fills the screen. Press **F9** in game to switch it on or off
-- `AutoZoomDarkRooms`: in very dark rooms AutoZoom cannot see where the room ends, so by default it leaves them unzoomed to avoid cutting anything off. `true` zooms dark rooms too
+- `Width`, `Height`: `1` uses the resolution you pick in the game's own settings. The game starts at 16:9, so pick your screen's resolution there once. Or write your own here, for example `1280` and `800`. On macOS the mod always uses your screen size
+- `Zoom`: how much of the world you see, 0.5 to 2.0. Above 1.0 shows more. Menus keep their size. For the same wider view in every room, use for example `Zoom = 1.33` with `AutoZoom = false`
+- `AutoZoom`: small rooms are shown larger so they fill the screen. Nothing of the room is cut off. Press **F9** in game to switch it on or off
+- `AutoZoomKey`: the key for that, `F1` to `F24`, or `None`
+- `AutoZoomOut`: rooms that are a little too big for the screen are shown as a whole: the view zooms out by up to 25% and the camera stays still. `auto` does this on ultrawide screens only, `true` on every screen, `false` never
 - `Skip`: skip the logos and warnings at startup and go straight to the title screen
 
-Cutscenes keep the game's own framing. Changes apply while the game is running, except `Skip`.
+On ultrawide screens, 3D cutscenes use up to 21:9 and the drawn ones stay at 16:9, because the game has no picture beyond that. Changes apply while the game is running, except `Skip`.
+
+Co-author since 1.1.0: [khazar321](https://next.nexusmods.com/profile/khazar321), who made the sharp menus on 21:9, the black menu sides and many other fixes ([GitHub](https://github.com/Khazar321)).

@@ -2182,8 +2182,8 @@
       "executable": "SIGNALIS.exe",
       "source": {
         "kind": "archive",
-        "path": "SIGNALIS/SIGNALIS-v1.0.0.zip",
-        "sha256": "00ca452768f348bedf36c3216575d9c04499218fe9586996142530299b3da944"
+        "path": "SIGNALIS/SIGNALIS-v1.1.0.zip",
+        "sha256": "c388d7e1b076c6d7e3ed18cdd124bc27d0d36da2b9778d81c31e7d2104fa08f3"
       },
       "files": ["winhttp.dll", "SIGNALIS_ARFix.asi", "SIGNALIS_ARFix.ini"],
       "ini_file": "SIGNALIS_ARFix.ini",
