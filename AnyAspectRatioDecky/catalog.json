@@ -1679,13 +1679,13 @@
       "executable": "DD2.exe",
       "source": {
         "kind": "archive",
-        "path": "Dragons Dogma 2/Dragons-Dogma-2-v1.0.1.zip",
-        "sha256": "9b13eaf78cfbd229d9faf6724bd294740279aef166d683e1bcc96fa679dd963b"
+        "path": "Dragons Dogma 2/Dragons-Dogma-2-v1.1.0.zip",
+        "sha256": "84643988cc68a904dcfb013a627941ab543b72db2b4fced3bfd1589ad22b6479"
       },
-      "files": ["dinput8.dll", "DD2_ARFix.asi", "DD2_ARFix.ini", "DD2_Compat.asi"],
+      "files": ["winhttp.dll", "global.ini", "DD2_ARFix.asi", "DD2_ARFix.ini", "DD2_Compat.asi"],
       "ini_file": "DD2_ARFix.ini",
       "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
-      "wine_dll_overrides": ["dinput8=n,b"]
+      "wine_dll_overrides": ["winhttp=n,b"]
     },
     {
       "id": "dmc-devil-may-cry",

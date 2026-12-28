@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "version.h"
 #include <windows.h>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/rotating_file_sink.h>
@@ -24,10 +25,14 @@ namespace fs = std::filesystem;
 namespace
 {
     HMODULE exeModule = GetModuleHandleW(nullptr);
-    HMODULE thisModule = nullptr;
     fs::path FixPath;
     constexpr char sConfigFile[] = "DD2_ARFix.ini";
     constexpr char sLogFile[] = "DD2_ARFix.log";
+    constexpr wchar_t sCompatFile[] = L"DD2_Compat.asi";
+    constexpr char sFrameworkConfig[] = "re2_fw_config.txt";
+    constexpr char sLoader[] = "winhttp.dll";
+    constexpr char sOldLoader[] = "dinput8.dll";
+    constexpr char sRetiredLoader[] = "dinput8.dll.old";
     constexpr float BaseAspect = 16.0f / 9.0f;
 
     struct Settings
@@ -36,11 +41,14 @@ namespace
         int height = 0;
         bool borderless = true;
         float fovScale = 1.0f;
-        bool alignToEdges = true;
         bool disableVignette = true;
+        bool alignToEdges = true;
     } settings;
 
     std::atomic<float> windowAspect{ 0.0f };
+    std::atomic<float> fovScale{ 1.0f };
+    std::atomic<bool> hudEdges{ true };
+    std::atomic<bool> frameworkAspect{ false };
 
     bool NarrowerThan16x9(float aspect)
     {
@@ -80,14 +88,17 @@ namespace
         return ReadMemory(address, &value, sizeof(T));
     }
 
+    constexpr size_t ChunkOverlap = 64;
+
     template <typename F>
     void ForEachChunk(std::uintptr_t start, size_t size, F&& visit)
     {
         constexpr size_t ChunkSize = 1 << 20;
-        static std::vector<std::uint8_t> buffer(ChunkSize);
+        thread_local std::vector<std::uint8_t> buffer(ChunkSize + ChunkOverlap);
         for (size_t offset = 0; offset < size; offset += ChunkSize) {
             const size_t n = (std::min)(ChunkSize, size - offset);
-            if (ReadMemory(start + offset, buffer.data(), n) && visit(buffer.data(), n, start + offset)) return;
+            const size_t extra = (std::min)(ChunkOverlap, size - offset - n);
+            if (ReadMemory(start + offset, buffer.data(), n + extra) && visit(buffer.data(), n, n + extra, start + offset)) return;
         }
     }
 
@@ -128,27 +139,7 @@ namespace
         return bytes;
     }
 
-    void ScanRegion(const std::vector<int>& pattern, std::uint8_t* start, size_t size, std::vector<std::uint8_t*>& found)
-    {
-        const size_t n = pattern.size();
-        __try {
-            for (size_t i = 0; i + n <= size; ++i) {
-                if (start[i] != pattern[0]) continue;
-                size_t j = 1;
-                while (j < n && (pattern[j] < 0 || start[i + j] == pattern[j])) ++j;
-                if (j == n) found.push_back(start + i);
-            }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
-    }
-
-    std::vector<std::uint8_t*> FindAll(const char* pattern)
-    {
-        const auto bytes = ParsePattern(pattern);
-        std::vector<std::uint8_t*> found;
-        for (const auto& r : ImageRegions(true)) ScanRegion(bytes, r.start, r.size, found);
-        return found;
-    }
+    std::vector<std::uint8_t*> FindAll(const char* pattern);
 
     std::uint8_t* FindUnique(const char* pattern, const char* what)
     {
@@ -156,6 +147,41 @@ namespace
         if (sites.size() == 1) return sites[0];
         SPDLOG_ERROR("{} found {} times (expected 1); left unchanged.", what, sites.size());
         return nullptr;
+    }
+
+    std::vector<std::uint8_t*> FindAll(const char* pattern)
+    {
+        const auto bytes = ParsePattern(pattern);
+        const size_t n = bytes.size();
+        std::vector<std::uint8_t*> found;
+        for (const auto& r : ImageRegions(true)) {
+            ForEachChunk(reinterpret_cast<std::uintptr_t>(r.start), r.size, [&](const std::uint8_t* data, size_t size, size_t available, std::uintptr_t address) {
+                for (size_t i = 0; i < size && i + n <= available; ++i) {
+                    if (data[i] != bytes[0]) continue;
+                    size_t j = 1;
+                    while (j < n && (bytes[j] < 0 || data[i + j] == bytes[j])) ++j;
+                    if (j == n) found.push_back(reinterpret_cast<std::uint8_t*>(address + i));
+                }
+                return false;
+            });
+        }
+        return found;
+    }
+
+    bool FrameworkLoaded()
+    {
+        const HMODULE framework = GetModuleHandleW(L"dinput8.dll");
+        return framework && GetProcAddress(framework, "igGetCurrentContext");
+    }
+
+    bool FrameworkFixesAspect()
+    {
+        if (!FrameworkLoaded()) return false;
+        std::ifstream config(FixPath / sFrameworkConfig);
+        for (std::string line; std::getline(config, line);) {
+            if (line.rfind("Graphics_UltrawideFix=", 0) == 0) return line.find("true") != std::string::npos;
+        }
+        return false;
     }
 
     constexpr size_t DisplayTypeOffset = 0x70;
@@ -237,8 +263,8 @@ namespace
     bool ScanForTypes(std::uintptr_t start, size_t size)
     {
         bool found = false;
-        ForEachChunk(start, size, [&](const std::uint8_t* data, size_t n, std::uintptr_t address) {
-            for (size_t i = 0; i + 8 <= n; i += 4) {
+        ForEachChunk(start, size, [&](const std::uint8_t* data, size_t n, size_t available, std::uintptr_t address) {
+            for (size_t i = 0; i < n && i + 8 <= available; i += 4) {
                 std::uint32_t magic = 0;
                 std::memcpy(&magic, data + i, 4);
                 if (magic == 0x00424454u && ReadTypes(address + i)) return found = true;
@@ -280,7 +306,7 @@ namespace
         constexpr Uniform uniforms[] = { { 1, 4.0f / 3.0f }, { 3, 16.0f / 10.0f }, { 2, 16.0f / 9.0f },
             { 4, 21.0f / 9.0f }, { 5, 32.0f / 9.0f }, { 6, 48.0f / 9.0f } };
         for (const auto& u : uniforms) {
-            if (std::fabs(aspect - u.aspect) <= u.aspect * 0.01f) return u.type;
+            if (std::fabs(aspect - u.aspect) <= u.aspect * 0.0001f) return u.type;
         }
         if (aspect > BaseAspect) return 0;
         for (const auto& u : uniforms) {
@@ -289,38 +315,75 @@ namespace
         return 2;
     }
 
-    std::vector<std::uintptr_t> FindSceneViews(std::set<std::uintptr_t>& arenas, bool full, size_t& scanned, bool& grew)
+    class ObjectScanner
     {
-        std::vector<std::uintptr_t> views;
-        std::set<std::uintptr_t> found;
-        const auto scan = [&](const MEMORY_BASIC_INFORMATION& mbi) {
-            if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || mbi.Protect != PAGE_READWRITE) return;
-            const size_t before = views.size();
-            scanned += mbi.RegionSize;
-            ForEachChunk(reinterpret_cast<std::uintptr_t>(mbi.BaseAddress), mbi.RegionSize, [&](const std::uint8_t* data, size_t n, std::uintptr_t address) {
-                const auto* words = reinterpret_cast<const std::uintptr_t*>(data);
-                for (size_t i = 0; i < n / sizeof(std::uintptr_t); ++i) {
-                    if (words[i] == sceneViewType) views.push_back(address + i * sizeof(std::uintptr_t));
-                }
-                return false;
-            });
-            if (views.size() != before) found.insert(reinterpret_cast<std::uintptr_t>(mbi.AllocationBase));
-        };
-        MEMORY_BASIC_INFORMATION mbi{};
-        const auto next = [&] { return reinterpret_cast<std::uintptr_t>(mbi.BaseAddress) + mbi.RegionSize; };
-        if (full) {
-            for (std::uintptr_t addr = 0x10000; addr < 0x7FFFFFFF0000ull && VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi)); addr = next()) scan(mbi);
-            grew = !std::includes(arenas.begin(), arenas.end(), found.begin(), found.end());
-            if (grew) SPDLOG_INFO("Scene views found in {} memory arenas.", found.size());
-            arenas = found;
-        } else {
-            for (auto arena : arenas) {
-                for (std::uintptr_t addr = arena; VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi))
-                    && reinterpret_cast<std::uintptr_t>(mbi.AllocationBase) == arena; addr = next()) scan(mbi);
+    public:
+        ObjectScanner(const std::uintptr_t& type, const char* what) : type(type), what(what) {}
+
+        std::vector<std::uintptr_t> Scan(unsigned maxInterval = 400)
+        {
+            nextFull = (std::min)(nextFull, tick + maxInterval);
+            const bool full = arenas.empty() || tick >= nextFull;
+            ++tick;
+            size_t scanned = 0;
+            bool grew = false;
+            LARGE_INTEGER t0{}, t1{}, frequency{};
+            QueryPerformanceCounter(&t0);
+            auto objects = Find(full, scanned, grew);
+            if (full) {
+                fullInterval = grew ? 50 : (std::min)(fullInterval * 2, maxInterval);
+                nextFull = tick + fullInterval;
             }
+            QueryPerformanceCounter(&t1);
+            QueryPerformanceFrequency(&frequency);
+            const double ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / frequency.QuadPart;
+            if (ms > slowest[full] * 1.5 + 1.0) {
+                slowest[full] = ms;
+                SPDLOG_INFO("{} {} scan: {} MB in {:.1f} ms.", what, full ? "full" : "arena", scanned >> 20, ms);
+            }
+            return objects;
         }
-        return views;
-    }
+
+    private:
+        std::vector<std::uintptr_t> Find(bool full, size_t& scanned, bool& grew)
+        {
+            std::vector<std::uintptr_t> objects;
+            std::set<std::uintptr_t> found;
+            const auto scan = [&](const MEMORY_BASIC_INFORMATION& mbi) {
+                if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || mbi.Protect != PAGE_READWRITE) return;
+                const size_t before = objects.size();
+                scanned += mbi.RegionSize;
+                ForEachChunk(reinterpret_cast<std::uintptr_t>(mbi.BaseAddress), mbi.RegionSize, [&](const std::uint8_t* data, size_t n, size_t, std::uintptr_t address) {
+                    const auto* words = reinterpret_cast<const std::uintptr_t*>(data);
+                    for (size_t i = 0; i < n / sizeof(std::uintptr_t); ++i) {
+                        if (words[i] == type) objects.push_back(address + i * sizeof(std::uintptr_t));
+                    }
+                    return false;
+                });
+                if (objects.size() != before) found.insert(reinterpret_cast<std::uintptr_t>(mbi.AllocationBase));
+            };
+            MEMORY_BASIC_INFORMATION mbi{};
+            const auto next = [&] { return reinterpret_cast<std::uintptr_t>(mbi.BaseAddress) + mbi.RegionSize; };
+            if (full) {
+                for (std::uintptr_t addr = 0x10000; addr < 0x7FFFFFFF0000ull && VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi)); addr = next()) scan(mbi);
+                grew = !std::includes(arenas.begin(), arenas.end(), found.begin(), found.end());
+                if (grew) SPDLOG_INFO("{} found in {} memory arenas.", what, found.size());
+                arenas = found;
+            } else {
+                for (auto arena : arenas) {
+                    for (std::uintptr_t addr = arena; VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi))
+                        && reinterpret_cast<std::uintptr_t>(mbi.AllocationBase) == arena; addr = next()) scan(mbi);
+                }
+            }
+            return objects;
+        }
+
+        const std::uintptr_t& type;
+        const char* what;
+        std::set<std::uintptr_t> arenas;
+        unsigned tick = 0, fullInterval = 50, nextFull = 0;
+        double slowest[2]{};
+    };
 
     struct SceneViewFields
     {
@@ -374,17 +437,21 @@ namespace
     {
         std::set<std::uint8_t*> setters;
         for (const auto& r : ImageRegions(true)) {
-            for (size_t i = 0; i + 32 <= r.size; ++i) {
-                const std::uint8_t* p = r.start + i;
-                if (p[1] != 0x63 || p[3] != 0x08 || (p[0] != 0x48 && p[0] != 0x4C) || (p[2] & 0xC0) != 0x40 || (p[2] & 7) == 4) continue;
-                for (const std::uint8_t* q = p + 4; q < p + 16; ++q) {
-                    if ((q[0] != 0x48 && q[0] != 0x4C) || q[1] != 0x8D || (q[2] & 0xC7) != 0x05) continue;
-                    std::int32_t displacement = 0;
-                    std::memcpy(&displacement, q + 3, 4);
-                    if (auto* setter = TwoArgumentStubTarget(const_cast<std::uint8_t*>(q) + 7 + displacement + setVignettingOffset)) setters.insert(setter);
-                    break;
+            ForEachChunk(reinterpret_cast<std::uintptr_t>(r.start), r.size, [&](const std::uint8_t* data, size_t size, size_t available, std::uintptr_t address) {
+                for (size_t i = 0; i < size && i + 32 <= available; ++i) {
+                    const std::uint8_t* p = data + i;
+                    if (p[1] != 0x63 || p[3] != 0x08 || (p[0] != 0x48 && p[0] != 0x4C) || (p[2] & 0xC0) != 0x40 || (p[2] & 7) == 4) continue;
+                    for (const std::uint8_t* q = p + 4; q < p + 16; ++q) {
+                        if ((q[0] != 0x48 && q[0] != 0x4C) || q[1] != 0x8D || (q[2] & 0xC7) != 0x05) continue;
+                        std::int32_t displacement = 0;
+                        std::memcpy(&displacement, q + 3, 4);
+                        auto* next = reinterpret_cast<std::uint8_t*>(address + (q - data) + 7);
+                        if (auto* setter = TwoArgumentStubTarget(next + displacement + setVignettingOffset)) setters.insert(setter);
+                        break;
+                    }
                 }
-            }
+                return false;
+            });
         }
         if (setters.size() == 1) return *setters.begin();
         SPDLOG_ERROR("ToneMapping.setVignetting resolved to {} functions (expected 1); vignette left unchanged.", setters.size());
@@ -411,33 +478,15 @@ namespace
             return 1;
         }
         if (settings.disableVignette) InstallVignetteFix();
-        std::set<std::uintptr_t> arenas;
+        if (frameworkAspect.load(std::memory_order_relaxed)) return 0;
+        ObjectScanner scanner(sceneViewType, "Scene views");
         std::set<int> logged;
-        double slowest[2]{};
-        unsigned fullInterval = 50, nextFull = 0;
-        for (unsigned tick = 0;; ++tick) {
+        for (;;) {
             Sleep(200);
             const float aspect = windowAspect.load(std::memory_order_relaxed);
             if (aspect <= 0.0f) continue;
             const int target = UniformDisplayType(aspect);
-            const bool full = arenas.empty() || tick >= nextFull;
-            size_t scanned = 0;
-            LARGE_INTEGER t0{}, t1{}, frequency{};
-            QueryPerformanceCounter(&t0);
-            bool grew = false;
-            const auto views = FindSceneViews(arenas, full, scanned, grew);
-            if (full) {
-                fullInterval = grew ? 50 : (std::min)(fullInterval * 2, 400u);
-                nextFull = tick + fullInterval;
-            }
-            QueryPerformanceCounter(&t1);
-            QueryPerformanceFrequency(&frequency);
-            const double ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / frequency.QuadPart;
-            if (ms > slowest[full] * 1.5 + 1.0) {
-                slowest[full] = ms;
-                SPDLOG_INFO("Scene view {} scan: {} MB in {:.1f} ms.", full ? "full" : "arena", scanned >> 20, ms);
-            }
-            for (auto view : views) {
+            for (auto view : scanner.Scan()) {
                 const int old = SetDisplayType(view, target);
                 if (old >= 0 && logged.insert(old << 8 | target).second) {
                     SPDLOG_INFO("Scene view display type {} set to {}.", old, target);
@@ -494,11 +543,13 @@ namespace
         const std::uintptr_t camera = ContextReg(ctx, projectionCameraReg);
         if (!camera) return;
         const float aspect = At<float>(camera, 0x44);
-        if (std::fabs(aspect - windowAspect.load(std::memory_order_relaxed)) > 0.01f) return;
+        const float window = windowAspect.load(std::memory_order_relaxed);
+        if (std::fabs(aspect - window) > 0.01f) return;
         const bool vertical = At<std::uint8_t>(camera, 0x40) != 0;
         const float widen = vertical ? (std::max)(1.0f, BaseAspect / aspect) : (std::max)(1.0f, aspect / BaseAspect);
-        if (widen == 1.0f && settings.fovScale == 1.0f) return;
-        const float angle = 2.0f * std::atan(std::tan(ctx.xmm0.f32[0] * 0.5f * settings.fovScale) * widen);
+        const float scale = fovScale.load(std::memory_order_relaxed);
+        if (widen == 1.0f && scale == 1.0f) return;
+        const float angle = 2.0f * std::atan(std::tan(ctx.xmm0.f32[0] * 0.5f * scale) * widen);
         ctx.xmm0.f32[0] = (std::min)(angle, 3.0f);
     }
 
@@ -645,7 +696,7 @@ namespace
         if (!ReadNodeName(node, name, sizeof(name))) return;
         for (size_t i = 0; i < std::size(guiPanels); ++i) {
             const auto& panel = guiPanels[i];
-            if (panel.hud && (!narrow || !settings.alignToEdges)) continue;
+            if (panel.hud && (!narrow || !hudEdges.load(std::memory_order_relaxed))) continue;
             const char* leaf = std::strrchr(panel.path, '/');
             if (std::strcmp(name, leaf ? leaf + 1 : panel.path) || !NodeIsAt(node, panel)) continue;
             if (ApplyPanelLayout(node, panel) && !(loggedPanels.fetch_or(1u << i) & (1u << i))) {
@@ -705,16 +756,21 @@ namespace
         const LONG_PTR desiredStyle = settings.borderless
             ? (style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE)) | static_cast<LONG_PTR>(WS_POPUP)
             : style;
-        RECT frame{ 0, 0, settings.width, settings.height };
+        const RECT bounds = settings.borderless ? monitor.rcMonitor : monitor.rcWork;
+        const int boundsWidth = bounds.right - bounds.left;
+        const int boundsHeight = bounds.bottom - bounds.top;
+        const double fit = (std::min)({ 1.0, static_cast<double>(boundsWidth) / settings.width, static_cast<double>(boundsHeight) / settings.height });
+        const int width = static_cast<int>(settings.width * fit);
+        const int height = static_cast<int>(settings.height * fit);
+        RECT frame{ 0, 0, width, height };
         if (!settings.borderless) {
             AdjustWindowRectEx(&frame, static_cast<DWORD>(desiredStyle), GetMenu(window) != nullptr,
                 static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE)));
         }
         const int outerWidth = frame.right - frame.left;
         const int outerHeight = frame.bottom - frame.top;
-        const RECT bounds = settings.borderless ? monitor.rcMonitor : monitor.rcWork;
-        const int x = bounds.left + (bounds.right - bounds.left - outerWidth) / 2;
-        const int y = bounds.top + (bounds.bottom - bounds.top - outerHeight) / 2;
+        const int x = bounds.left + (boundsWidth - outerWidth) / 2;
+        const int y = bounds.top + (boundsHeight - outerHeight) / 2;
 
         RECT current{};
         GetWindowRect(window, &current);
@@ -724,7 +780,7 @@ namespace
         }
         if (style != desiredStyle) SetWindowLongPtrW(window, GWL_STYLE, desiredStyle);
         SetWindowPos(window, nullptr, x, y, outerWidth, outerHeight, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        SPDLOG_INFO("Window client size set to {}x{}; borderless={}.", settings.width, settings.height, settings.borderless);
+        SPDLOG_INFO("Window client size set to {}x{}; borderless={}.", width, height, settings.borderless);
     }
 
     void TrackWindowAspect(HWND window)
@@ -739,9 +795,9 @@ namespace
 
     bool InitializeLogging()
     {
-        WCHAR dllPath[MAX_PATH] = {};
-        if (GetModuleFileNameW(thisModule, dllPath, MAX_PATH) == 0) return false;
-        FixPath = fs::path(dllPath).parent_path();
+        WCHAR exePath[MAX_PATH] = {};
+        if (GetModuleFileNameW(exeModule, exePath, MAX_PATH) == 0) return false;
+        FixPath = fs::path(exePath).parent_path();
         std::ofstream(FixPath / sLogFile, std::ios::trunc);
         try {
             auto logger = std::make_shared<spdlog::logger>("DD2_ARFix",
@@ -749,12 +805,14 @@ namespace
             spdlog::set_default_logger(logger);
             spdlog::set_pattern("[%Y-%m-%d %H:%M:%S] [%l] %v");
             spdlog::flush_on(spdlog::level::info);
-            SPDLOG_INFO("Dragon's Dogma 2 Any Aspect Ratio fix initialized.");
+            SPDLOG_INFO("Dragon's Dogma 2 Any Aspect Ratio fix {} initialized.", sFixVersion);
             return true;
         } catch (...) {
             return false;
         }
     }
+
+    fs::file_time_type configTime{};
 
     void LoadConfiguration()
     {
@@ -765,40 +823,84 @@ namespace
                                 << "[HUD]\nAlignToEdges = true\n\n"
                                 << "[Graphics]\nDisableVignette = true\n";
         }
+        std::error_code error;
+        configTime = fs::last_write_time(path, error);
+        Settings loaded = settings;
         if (std::ifstream iniFile(path); iniFile) {
             inipp::Ini<char> ini;
             ini.parse(iniFile);
             ini.strip_trailing_comments();
-            inipp::get_value(ini.sections["Resolution"], "Width", settings.width);
-            inipp::get_value(ini.sections["Resolution"], "Height", settings.height);
-            inipp::get_value(ini.sections["Resolution"], "Borderless", settings.borderless);
-            inipp::get_value(ini.sections["FOV"], "FOVScale", settings.fovScale);
-            inipp::get_value(ini.sections["HUD"], "AlignToEdges", settings.alignToEdges);
-            inipp::get_value(ini.sections["Graphics"], "DisableVignette", settings.disableVignette);
+            inipp::get_value(ini.sections["Resolution"], "Width", loaded.width);
+            inipp::get_value(ini.sections["Resolution"], "Height", loaded.height);
+            inipp::get_value(ini.sections["Resolution"], "Borderless", loaded.borderless);
+            inipp::get_value(ini.sections["FOV"], "FOVScale", loaded.fovScale);
+            inipp::get_value(ini.sections["Graphics"], "DisableVignette", loaded.disableVignette);
+            inipp::get_value(ini.sections["HUD"], "AlignToEdges", loaded.alignToEdges);
         }
-        if (settings.width < 0 || settings.height < 0 || settings.width > 16384 || settings.height > 16384
-            || (settings.width == 0) != (settings.height == 0)) {
-            SPDLOG_ERROR("Invalid resolution {}x{}; using the in-game resolution.", settings.width, settings.height);
-            settings.width = settings.height = 0;
+        if (loaded.width < 0 || loaded.height < 0 || loaded.width > 16384 || loaded.height > 16384
+            || (loaded.width == 0) != (loaded.height == 0)) {
+            SPDLOG_ERROR("Invalid resolution {}x{}; using the in-game resolution.", loaded.width, loaded.height);
+            loaded.width = loaded.height = 0;
         }
-        if (!(settings.fovScale > 0.0f && settings.fovScale <= 2.0f)) {
-            SPDLOG_ERROR("FOVScale {} out of range (0 - 2.0); using 1.0.", settings.fovScale);
-            settings.fovScale = 1.0f;
+        if (!(loaded.fovScale > 0.0f && loaded.fovScale <= 2.0f)) {
+            SPDLOG_ERROR("FOVScale {} out of range (0 - 2.0); using 1.0.", loaded.fovScale);
+            loaded.fovScale = 1.0f;
         }
+        settings = loaded;
+        fovScale.store(settings.fovScale);
+        hudEdges.store(settings.alignToEdges);
         SPDLOG_INFO("Config: Resolution {}x{} borderless={}, FOVScale={:.3f}, AlignToEdges={}, DisableVignette={}.",
             settings.width, settings.height, settings.borderless, settings.fovScale, settings.alignToEdges, settings.disableVignette);
+    }
+
+    bool ConfigurationChanged()
+    {
+        std::error_code error;
+        const auto time = fs::last_write_time(FixPath / sConfigFile, error);
+        return !error && time != configTime;
+    }
+
+    bool SameContent(const fs::path& a, const fs::path& b)
+    {
+        std::error_code error;
+        const auto size = fs::file_size(a, error);
+        if (error || size != fs::file_size(b, error) || error) return false;
+        std::ifstream first(a, std::ios::binary), second(b, std::ios::binary);
+        return first && second && std::equal(std::istreambuf_iterator<char>(first), {}, std::istreambuf_iterator<char>(second), {});
+    }
+
+    void RetireOldLoader()
+    {
+        const fs::path old = FixPath / sOldLoader;
+        const fs::path retired = FixPath / sRetiredLoader;
+        if (!SameContent(old, FixPath / sLoader)) return;
+        std::error_code error;
+        if (fs::exists(retired, error) && !SameContent(retired, old)) {
+            SPDLOG_WARN("{} is from an older version of this mod, but {} already exists; left unchanged.", sOldLoader, sRetiredLoader);
+            return;
+        }
+        fs::rename(old, retired, error);
+        if (error) SPDLOG_WARN("Could not rename the old {}: {}.", sOldLoader, error.message());
+        else SPDLOG_INFO("Old {} renamed to {}.", sOldLoader, sRetiredLoader);
     }
 
     DWORD WINAPI MainThread(void*)
     {
         if (!InitializeLogging()) return 1;
         LoadConfiguration();
+        RetireOldLoader();
+        const bool frameworkFixes = FrameworkFixesAspect();
+        frameworkAspect.store(frameworkFixes);
+        if (FrameworkLoaded()) {
+            SPDLOG_INFO("REFramework is loaded; its ultrawide fix is {}.", frameworkFixes ? "on, so aspect ratio and FOV are left to it" : "off");
+        }
         if (HANDLE thread = CreateThread(nullptr, 0, DisplayTypeThread, nullptr, 0, nullptr)) CloseHandle(thread);
         Sleep(5000);
-        InstallFOVHooks();
+        if (!frameworkFixes) InstallFOVHooks();
         InstallHighlightFix();
         InstallGuiLayoutHook();
         for (;;) {
+            if (ConfigurationChanged()) LoadConfiguration();
             if (HWND window = FindGameWindow()) {
                 if (settings.width) ResizeWindow(window);
                 TrackWindowAspect(window);
@@ -807,13 +909,19 @@ namespace
         }
     }
 
-    void LoadCompatModuleFirst(HMODULE self)
+    fs::path ModulePath(HMODULE module)
     {
         WCHAR path[MAX_PATH] = {};
-        const DWORD length = GetModuleFileNameW(self, path, MAX_PATH);
-        WCHAR* slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
-        if (!slash || wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"DD2_Compat.asi") != 0) return;
-        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) LoadLibraryW(path);
+        const DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
+        return length && length < MAX_PATH ? fs::path(path) : fs::path();
+    }
+
+    void LoadCompatModuleFirst(HMODULE self)
+    {
+        if (FrameworkLoaded()) return;
+        const fs::path compat = ModulePath(self).replace_filename(sCompatFile);
+        std::error_code error;
+        if (fs::exists(compat, error)) LoadLibraryW(compat.c_str());
     }
 }
 
@@ -821,7 +929,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
-        thisModule = hModule;
         LoadCompatModuleFirst(hModule);
         if (HANDLE thread = CreateThread(nullptr, 0, MainThread, nullptr, 0, nullptr)) CloseHandle(thread);
     }
