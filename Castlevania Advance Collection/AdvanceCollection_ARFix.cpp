@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -113,13 +115,22 @@ namespace Settings
 {
     namespace
     {
+        enum class WideMode
+        {
+            Off,
+            Auto,
+            Always
+        };
+
         struct Values
         {
             Size resolution{ 1280, 800 };
-            bool isWide = true;
+            WideMode wideMode = WideMode::Auto;
+            bool doesViewStopAtRoomEdges = true;
             bool showNeighbours = true;
             bool skipIntro = true;
             int startGame = 0;
+            bool loadLatestSave = false;
             bool doesStickLook = true;
             int lookDistance = 50;
             bool showMap = true;
@@ -138,6 +149,62 @@ namespace Settings
             return values;
         }
 
+        using Section = std::map<std::string, std::string>;
+
+        std::string LowerCaseValue(Section& section, const char* key)
+        {
+            std::string text;
+            inipp::get_value(section, key, text);
+            std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        }
+
+        bool IsOneOf(std::string_view text, std::initializer_list<std::string_view> words)
+        {
+            return std::ranges::find(words, text) != words.end();
+        }
+
+        bool IsOn(std::string_view text)
+        {
+            return IsOneOf(text, { "true", "yes", "on", "1" });
+        }
+
+        bool IsOff(std::string_view text)
+        {
+            return IsOneOf(text, { "false", "no", "off", "0" });
+        }
+
+        bool ReadSwitch(Section& section, const char* key, bool fallback)
+        {
+            const std::string text = LowerCaseValue(section, key);
+            return IsOn(text) || (!IsOff(text) && fallback);
+        }
+
+        WideMode ReadWideMode(Section& section)
+        {
+            const std::string text = LowerCaseValue(section, "WideMode");
+            if (IsOff(text) || (text.empty() && IsOff(LowerCaseValue(section, "Wide"))))
+                return WideMode::Off;
+            return text == "wide" || IsOn(text) ? WideMode::Always : WideMode::Auto;
+        }
+
+        float PictureAspect(Size window, float stockAspect)
+        {
+            constexpr float narrowestWideAspect = 16.0f / 10.0f;
+            const float aspect = static_cast<float>(window.width) / static_cast<float>(window.height);
+            const WideMode mode = Get().wideMode;
+            return mode == WideMode::Off ? stockAspect : mode == WideMode::Always ? std::max(aspect, narrowestWideAspect) : aspect;
+        }
+
+        bool IsWidePicture(Size window)
+        {
+            constexpr float classicAspect = 4.0f / 3.0f;
+            constexpr float tolerance = 0.01f;
+            const float aspect = static_cast<float>(window.width) / static_cast<float>(window.height);
+            const WideMode mode = Get().wideMode;
+            return mode == WideMode::Always || (mode == WideMode::Auto && aspect > classicAspect + tolerance);
+        }
+
         bool Load()
         {
             std::ifstream stream(file);
@@ -150,15 +217,17 @@ namespace Settings
             Values loaded;
             inipp::get_value(ini.sections["Resolution"], "Width", loaded.resolution.width);
             inipp::get_value(ini.sections["Resolution"], "Height", loaded.resolution.height);
-            inipp::get_value(ini.sections["View"], "Wide", loaded.isWide);
-            inipp::get_value(ini.sections["View"], "ShowNeighbours", loaded.showNeighbours);
-            inipp::get_value(ini.sections["Intro"], "Skip", loaded.skipIntro);
+            loaded.wideMode = ReadWideMode(ini.sections["View"]);
+            loaded.doesViewStopAtRoomEdges = ReadSwitch(ini.sections["View"], "StopAtRoomEdges", loaded.doesViewStopAtRoomEdges);
+            loaded.showNeighbours = ReadSwitch(ini.sections["View"], "ShowNeighbours", loaded.showNeighbours);
+            loaded.skipIntro = ReadSwitch(ini.sections["Intro"], "Skip", loaded.skipIntro);
             inipp::get_value(ini.sections["Start"], "Game", loaded.startGame);
-            inipp::get_value(ini.sections["RightStick"], "LookAround", loaded.doesStickLook);
+            loaded.loadLatestSave = ReadSwitch(ini.sections["Start"], "LoadLatestSave", loaded.loadLatestSave);
+            loaded.doesStickLook = ReadSwitch(ini.sections["RightStick"], "LookAround", loaded.doesStickLook);
             inipp::get_value(ini.sections["RightStick"], "LookDistance", loaded.lookDistance);
             loaded.lookDistance = std::clamp(loaded.lookDistance, 0, 100);
-            inipp::get_value(ini.sections["RightStick"], "ClickResizesMap", loaded.doesStickClickResizeMap);
-            inipp::get_value(ini.sections["Map"], "ShowMap", loaded.showMap);
+            loaded.doesStickClickResizeMap = ReadSwitch(ini.sections["RightStick"], "ClickResizesMap", loaded.doesStickClickResizeMap);
+            loaded.showMap = ReadSwitch(ini.sections["Map"], "ShowMap", loaded.showMap);
             inipp::get_value(ini.sections["Map"], "MapOpacity", loaded.mapOpacity);
             loaded.mapOpacity = std::clamp(loaded.mapOpacity, 0, 100);
             if (loaded.startGame < 0 || loaded.startGame > 4)
@@ -166,8 +235,8 @@ namespace Settings
 
             const std::scoped_lock lock(valuesMutex);
             values = loaded;
-            SPDLOG_INFO("Settings: {}x{}, wide {}, skip intro {}, start game {}.", values.resolution.width,
-                        values.resolution.height, values.isWide, values.skipIntro, values.startGame);
+            SPDLOG_INFO("Settings: {}x{}, wide mode {}, skip intro {}, start game {}, load save {}.", values.resolution.width,
+                        values.resolution.height, static_cast<int>(values.wideMode), values.skipIntro, values.startGame, values.loadLatestSave);
             return true;
         }
 
@@ -210,6 +279,12 @@ namespace GameWindow
             const LONG left = area.left + (desktop.width - size.width) / 2;
             const LONG top = area.top + (desktop.height - size.height) / 2;
             return { left, top, left + size.width, top + size.height };
+        }
+
+        Size TargetSize()
+        {
+            const RECT target = TargetRect();
+            return { target.right - target.left, target.bottom - target.top };
         }
 
         LONG BorderlessStyle(LONG style)
@@ -473,7 +548,14 @@ namespace Look
             return std::abs(direction) < deadZone ? 0.0f : (direction - std::copysign(deadZone, direction)) / (1.0f - deadZone);
         }
 
-        void Update(bool canLook, Size screen, Range horizontal, Range vertical)
+        int InsideRoom(int offset, Range range, int margin)
+        {
+            const int first = range.first + margin;
+            const int last = range.last - margin;
+            return first <= last ? std::clamp(offset, first, last) : (first + last) / 2;
+        }
+
+        void Update(bool canLook, Size screen, Range horizontal, Range vertical, int margin)
         {
             using Clock = std::chrono::steady_clock;
             constexpr float slowestFrame = 0.05f;
@@ -482,6 +564,7 @@ namespace Look
             static float exactX = 0.0f;
             static float exactY = 0.0f;
             const Settings::Values settings = Settings::Get();
+            const bool canStickLook = settings.doesStickLook && Settings::IsWidePicture(GameWindow::TargetSize());
             const Clock::time_point now = Clock::now();
             const float seconds = std::min(std::chrono::duration<float>(now - std::exchange(lastTime, now)).count(), slowestFrame);
             const float step = 1.0f - std::exp(-seconds / settlingSeconds);
@@ -489,11 +572,13 @@ namespace Look
             {
                 const float first = static_cast<float>(std::min(range.first, 0));
                 const float last = static_cast<float>(std::max(range.last, 0));
-                const float wanted = settings.doesStickLook ? Direction(stick) * settings.lookDistance / 100.0f * size : 0.0f;
+                const float wanted = canStickLook ? Direction(stick) * settings.lookDistance / 100.0f * size : 0.0f;
                 exact = canLook ? std::clamp(std::lerp(exact, std::clamp(wanted, first, last), step), first, last) : 0.0f;
                 return static_cast<int>(std::lround(exact));
             };
             x = move(exactX, stickX, screen.width, horizontal);
+            if (canLook && margin > 0 && settings.doesViewStopAtRoomEdges)
+                x = InsideRoom(x, horizontal, margin);
             y = move(exactY, stickY, screen.height, vertical);
         }
 
@@ -1788,68 +1873,67 @@ namespace SpriteRange
     namespace
     {
         constexpr int firstLeftPosition = 376;
-        constexpr int widestSprite = 64;
-        constexpr int widestMargin = 104;
-        constexpr std::size_t testSize = 6;
+        constexpr int farthestLeft = 512 - firstLeftPosition;
+        constexpr int farthestRight = firstLeftPosition - 1;
+        constexpr std::size_t codeSize = 0xD0000;
 
-        using RangeTest = std::array<std::uint16_t, testSize>;
+        using CircleTest = std::array<std::uint16_t, 6>;
+        using ObjectTest = std::array<std::uint16_t, 5>;
 
-        constexpr RangeTest originalTest{ 0x0060, 0x1818, 0x2800, 0xDD1C, 0x2BEF, 0xDC1A };
+        constexpr CircleTest originalCircleTest{ 0x0060, 0x1818, 0x2800, 0xDD1C, 0x2BEF, 0xDC1A };
+        constexpr CircleTest widerCircleTest{ 0x2000 | farthestLeft, 0x1818, 0x08C0, 0x2800 | (farthestLeft + farthestRight) / 8, 0xD81B, 0x46C0 };
+        constexpr ObjectTest originalObjectTest{ 0x3040, 0x0400, 0x21B8, 0x0449, 0x4288 };
+        constexpr ObjectTest widerObjectTest{ 0x3000 | farthestLeft, 0x0400, 0x2100 | (farthestLeft + farthestRight) / 2, 0x0449, 0x4288 };
 
-        std::uint8_t* romTest = nullptr;
+        bool isRomWidened = false;
         std::uint8_t* fastTest = nullptr;
 
-        RangeTest WiderTest(int margin)
+        template <typename Test>
+        std::uint8_t* FindTest(std::uint8_t* memory, std::size_t size, const Test& test)
         {
-            constexpr std::uint16_t loadOffset = 0x2000;
-            constexpr std::uint16_t addPosition = 0x1818;
-            constexpr std::uint16_t divideByEight = 0x08C0;
-            constexpr std::uint16_t compare = 0x2800;
-            constexpr std::uint16_t skipWhenHigher = 0xD81B;
-            constexpr std::uint16_t nothing = 0x46C0;
-            const int offset = std::min(margin, widestMargin) + widestSprite;
-            const int last = (stockWidth + offset + std::min(margin, widestMargin)) / 8;
-            return { static_cast<std::uint16_t>(loadOffset | offset), addPosition,     divideByEight,
-                     static_cast<std::uint16_t>(compare | last),      skipWhenHigher, nothing };
-        }
-
-        std::uint8_t* FindTest(std::uint8_t* memory, std::size_t size)
-        {
-            for (std::size_t i = 0; i + sizeof(RangeTest) <= size; i += 2)
-                if (std::memcmp(memory + i, originalTest.data(), sizeof(RangeTest)) == 0)
+            for (std::size_t i = 0; i + sizeof(Test) <= size; i += 2)
+                if (std::memcmp(memory + i, test.data(), sizeof(Test)) == 0)
                     return memory + i;
             return nullptr;
         }
 
-        void Widen(std::uint8_t* test, const RangeTest& wider)
+        template <typename Test>
+        int WidenAll(const Test& original, const Test& wider)
         {
-            if (test && std::memcmp(test, originalTest.data(), sizeof(RangeTest)) == 0)
-                std::memcpy(test, wider.data(), sizeof(RangeTest));
+            int count = 0;
+            while (std::uint8_t* const test = FindTest(Cartridge::rom, codeSize, original))
+            {
+                std::memcpy(test, wider.data(), sizeof(Test));
+                ++count;
+            }
+            return count;
         }
 
         void Forget()
         {
-            romTest = nullptr;
+            isRomWidened = false;
             fastTest = nullptr;
         }
 
         void Update(int margin)
         {
-            constexpr std::size_t codeSize = 0xD0000;
             constexpr std::size_t fastMemoryOffset = 0x40018;
             constexpr std::size_t fastMemorySize = 0x8000;
-            if (Cartridge::game != Cartridge::Game::Circle)
+            const bool isCircle = Cartridge::game == Cartridge::Game::Circle;
+            if (margin == 0)
                 return;
-            const RangeTest wider = WiderTest(margin);
-            if (!romTest)
+            if (!isRomWidened)
             {
-                romTest = FindTest(Cartridge::rom, codeSize);
-                SPDLOG_INFO("Sprite range test {}.", romTest ? "widened" : "not found");
+                const int count = isCircle ? WidenAll(originalCircleTest, widerCircleTest) : WidenAll(originalObjectTest, widerObjectTest);
+                isRomWidened = true;
+                SPDLOG_INFO("{} sprite range tests widened.", count);
             }
-            if (romTest && !fastTest)
-                fastTest = FindTest(Cartridge::machine + fastMemoryOffset, fastMemorySize);
-            Widen(romTest, wider);
-            Widen(fastTest, wider);
+            if (!isCircle)
+                return;
+            if (!fastTest)
+                fastTest = FindTest(Cartridge::machine + fastMemoryOffset, fastMemorySize, originalCircleTest);
+            if (fastTest && std::memcmp(fastTest, originalCircleTest.data(), sizeof(CircleTest)) == 0)
+                std::memcpy(fastTest, widerCircleTest.data(), sizeof(CircleTest));
         }
     }
 }
@@ -2033,58 +2117,106 @@ namespace SideColumns
             return index ? index : transparent;
         }
 
+        bool IsAffine(int background)
+        {
+            const int mode = Video::Register(0) & 7;
+            return background >= 2 && (mode == 2 || (mode == 1 && background == 2));
+        }
+
+        std::optional<Offset> LayerPosition(int background)
+        {
+            constexpr std::array<int, 4> notRotated{ 256, 0, 0, 256 };
+            if (!IsAffine(background))
+                return Offset{ Video::ScrollX(background), Video::ScrollY(background) };
+            const std::size_t registers = 0x20 + (background - 2) * 0x10;
+            for (std::size_t i = 0; i < notRotated.size(); ++i)
+                if (static_cast<std::int16_t>(Video::Register(registers + i * 2)) != notRotated[i])
+                    return std::nullopt;
+            const Affine start = AffineStart(background);
+            return Offset{ start.x >> 8, start.y >> 8 };
+        }
+
+        struct Speed
+        {
+            float x = 0.0f;
+            float y = 0.0f;
+        };
+
         struct Parallax
         {
-            Offset start;
-            std::optional<float> x;
-            std::optional<float> y;
+            std::optional<Offset> start;
+            Offset cameraStart;
+            Speed measured;
+            Speed shown;
         };
 
         std::array<Parallax, 4> parallaxes;
 
+        Speed ExpectedSpeed(int background)
+        {
+            if (IsAffine(background))
+                return { 1.0f, 1.0f };
+            if (Room::view.motions[background] == Room::Motion::Fixed)
+                return {};
+            const auto bySize = [](int size, int roomSize, int screen)
+            { return roomSize > screen ? static_cast<float>(std::clamp(size - screen, 0, roomSize - screen)) / (roomSize - screen) : 0.0f; };
+            const Room::Map* const map = Room::view.maps[background];
+            return { map ? bySize(map->columns * 8, Room::view.right - Room::view.left, stockWidth) : 0.0f,
+                     map ? bySize(map->rows * 8, Room::view.height, stockHeight) : 0.0f };
+        }
+
         void MeasureParallax()
         {
             constexpr int reliableDistance = 64;
+            constexpr float settlingShare = 0.05f;
             static std::uint32_t room = 0;
-            static Offset start;
             static Offset previous;
-            const Offset main{ -Room::view.left, Room::view.scrollY };
+            static std::map<std::pair<std::uint32_t, int>, Speed> knownSpeeds;
+            const Offset camera{ -Room::view.left, Room::view.scrollY };
             const bool isNewRoom = !Room::view.isActive || Room::view.room != room;
-            const auto measure = [](std::optional<float>& ratio, int moved, int movedLayer, bool isMoving)
+            const auto measure = [](float& speed, int moved, int movedLayer, bool isMoving)
             {
                 if (isMoving && std::abs(moved) >= reliableDistance)
-                    ratio = std::clamp(static_cast<float>(movedLayer) / static_cast<float>(moved), 0.0f, 1.0f);
+                    speed = std::clamp(static_cast<float>(movedLayer) / static_cast<float>(moved), 0.0f, 1.0f);
             };
             for (int background = 1; background < 4; ++background)
             {
-                const Offset layer{ Video::ScrollX(background), Video::ScrollY(background) };
                 Parallax& parallax = parallaxes[background];
+                const std::pair key{ Room::view.room, background };
+                const std::optional<Offset> layer = LayerPosition(background);
                 if (isNewRoom)
-                    parallax = { layer, std::nullopt, std::nullopt };
-                measure(parallax.x, main.x - start.x, layer.x - parallax.start.x, main.x != previous.x);
-                measure(parallax.y, main.y - start.y, layer.y - parallax.start.y, main.y != previous.y);
+                {
+                    const auto known = knownSpeeds.find(key);
+                    parallax.measured = known == knownSpeeds.end() ? ExpectedSpeed(background) : known->second;
+                    parallax.shown = parallax.measured;
+                    parallax.start = std::nullopt;
+                }
+                if (!layer || !parallax.start)
+                {
+                    parallax.start = layer;
+                    parallax.cameraStart = camera;
+                    continue;
+                }
+                const Speed old = parallax.measured;
+                measure(parallax.measured.x, camera.x - parallax.cameraStart.x, layer->x - parallax.start->x, camera.x != previous.x);
+                measure(parallax.measured.y, camera.y - parallax.cameraStart.y, layer->y - parallax.start->y, camera.y != previous.y);
+                if (Room::view.isActive && (old.x != parallax.measured.x || old.y != parallax.measured.y))
+                    knownSpeeds[key] = parallax.measured;
+                parallax.shown.x = std::lerp(parallax.shown.x, parallax.measured.x, settlingShare);
+                parallax.shown.y = std::lerp(parallax.shown.y, parallax.measured.y, settlingShare);
             }
-            if (isNewRoom)
-                start = main;
             room = Room::view.isActive ? Room::view.room : 0;
-            previous = main;
+            previous = camera;
         }
 
         Offset LayerLook(int background)
         {
-            const Room::Motion motion = Room::view.motions[background];
-            if (!Look::IsActive() || motion == Room::Motion::Fixed)
+            if (!Look::IsActive())
                 return {};
-            if (motion == Room::Motion::WithRoom)
+            if (Room::view.motions[background] == Room::Motion::WithRoom)
                 return { Look::x, Look::y };
-            const auto bySize = [](int size, int roomSize, int screen)
-            { return roomSize > screen ? static_cast<float>(std::clamp(size - screen, 0, roomSize - screen)) / (roomSize - screen) : 0.0f; };
-            const Room::Map* const map = Room::view.maps[background];
-            const float x = map ? bySize(map->columns * 8, Room::view.right - Room::view.left, stockWidth) : 0.0f;
-            const float y = map ? bySize(map->rows * 8, Room::view.height, stockHeight) : 0.0f;
-            const Parallax& parallax = parallaxes[background];
-            return { static_cast<int>(std::lround(Look::x * parallax.x.value_or(x))),
-                     static_cast<int>(std::lround(Look::y * parallax.y.value_or(y))) };
+            const Speed& speed = parallaxes[background].shown;
+            return { static_cast<int>(std::lround(Look::x * speed.x)), static_cast<int>(std::lround(Look::y * speed.y)) };
         }
 
         int StatusColor(int screenX, int line)
@@ -2154,7 +2286,9 @@ namespace SideColumns
             const Size size = sizes[shape][second >> 14];
             const int scale = isAffine && first & 0x200 ? 2 : 1;
             const Size box{ size.width * scale, size.height * scale };
-            const bool isStatus = Cartridge::game != Cartridge::Game::Circle && !(third >> 10 & 3);
+            constexpr Size statusArea{ 120, 40 };
+            const bool isStatus = Cartridge::game != Cartridge::Game::Circle && !(third >> 10 & 3) &&
+                                  (first & 0xFF) < statusArea.height && (second & 0x1FF) < statusArea.width;
             const Offset look = isStatus ? Offset{} : Offset{ Look::x, Look::y };
             const int storedTop = first & 0xFF;
             const int top = storedTop >= firstTopPosition || storedTop + box.height > 256 ? storedTop - 256 : storedTop;
@@ -2344,14 +2478,16 @@ namespace SideColumns
             std::array<bool, 4> isAffine{};
             for (int background = 2; background < 4; ++background)
             {
-                isAffine[background] = mode == 2 || (mode == 1 && background == 2);
+                isAffine[background] = IsAffine(background);
                 if (!isAffine[background])
                     continue;
                 starts[background] = AffineStart(background);
-                const int distance = line - std::clamp(line, 0, stockHeight - 1);
+                const Offset look = LayerLook(background);
+                const int distance = line - std::clamp(line, 0, stockHeight - 1) + look.y;
                 const std::size_t registers = 0x20 + (background - 2) * 0x10;
-                starts[background].x += distance * static_cast<std::int16_t>(Video::Register(registers + 2));
-                starts[background].y += distance * static_cast<std::int16_t>(Video::Register(registers + 6));
+                const auto parameter = [registers](int i) { return static_cast<std::int16_t>(Video::Register(registers + i * 2)); };
+                starts[background].x += look.x * parameter(0) + distance * parameter(1);
+                starts[background].y += look.x * parameter(2) + distance * parameter(3);
             }
 
             for (int column = 0; column < width; ++column)
@@ -2766,7 +2902,7 @@ namespace Minimap
             constexpr std::uint16_t marker = 0x7E7F;
             static int frame = 0;
             const Settings::Values settings = Settings::Get();
-            const bool isPlaying = settings.isWide && settings.showMap && IsInPlay();
+            const bool isPlaying = settings.showMap && IsInPlay();
             UpdateSize(isPlaying && settings.doesStickClickResizeMap);
             if (!isPlaying || viewIndex >= static_cast<int>(mapViews.size()))
                 return;
@@ -2859,10 +2995,8 @@ namespace Emulator
 
         Size PictureSize()
         {
-            if (!Settings::Get().isWide)
-                return { stockWidth, stockHeight };
-            const RECT target = GameWindow::TargetRect();
-            const float aspect = static_cast<float>(target.right - target.left) / static_cast<float>(target.bottom - target.top);
+            constexpr float stockAspect = static_cast<float>(stockWidth) / stockHeight;
+            const float aspect = Settings::PictureAspect(GameWindow::TargetSize(), stockAspect);
             const int width = static_cast<int>(std::lround(stockHeight * aspect / 2.0f)) * 2;
             const int height = static_cast<int>(std::lround(stockWidth / aspect / 2.0f)) * 2;
             return { std::clamp(width, stockWidth, widestPicture), std::clamp(height, stockHeight, tallestPicture) };
@@ -2906,7 +3040,7 @@ namespace Emulator
             const int right = std::min(view.right, view.left + drawn.width);
             const int bottom = std::min(rows.bottom, drawn.height);
             Look::Update(view.isActive, { stockWidth, stockHeight }, { view.left, right - stockWidth },
-                         { rows.top - view.scrollY, bottom - stockHeight - view.scrollY });
+                         { rows.top - view.scrollY, bottom - stockHeight - view.scrollY }, SideColumns::margin);
             if (Settings::Get().showNeighbours)
                 Neighbours::Update(SideColumns::margin, SideColumns::marginY);
             else
@@ -2915,8 +3049,7 @@ namespace Emulator
 
         void __fastcall OnDrawLine(std::uint8_t* video, int line)
         {
-            const bool isExtended = Settings::Get().isWide;
-            if (isExtended && SideColumns::IsStockLine(line) && Cartridge::machine)
+            if (SideColumns::IsStockLine(line) && Cartridge::machine)
             {
                 Video::state = video;
                 if (line == 0)
@@ -3254,7 +3387,7 @@ namespace DraculaX
             constexpr std::size_t roomTop = 0x1D56;
             const int cameraY = layers[0].camera.y;
             Look::Update(isActive, { stockWidth, stockHeight }, { room.left - camera, room.right - stockWidth - camera },
-                         { WorkMemory(roomTop) - cameraY, WorkMemory(roomBottom) - cameraY });
+                         { WorkMemory(roomTop) - cameraY, WorkMemory(roomBottom) - cameraY }, margin);
             if (isActive != wasActive || (isActive && (room.left != previous.left || room.right != previous.right)))
                 SPDLOG_INFO("Dracula X view {} ({} to {}), background layout {}.", isActive ? "on" : "off", room.left, room.right,
                             layers[1].hasLayout);
@@ -3293,6 +3426,31 @@ namespace DraculaX
             if (background == 2 && (row & 31) < statusRows && isOutside)
                 return blank;
             return DecodeTile(layer, MapEntry(layer, layer.isRepeated ? column & 31 : column, row), y);
+        }
+
+        void WidenSpriteRange()
+        {
+            constexpr std::size_t romOffset = 0x16C;
+            constexpr std::size_t romSizeOffset = 0x170;
+            constexpr std::size_t codeSize = 0x8000;
+            constexpr std::array<std::uint8_t, 6> originalTest{ 0x69, 0x10, 0x00, 0xC9, 0x10, 0x01 };
+            constexpr std::array<std::uint8_t, 6> widerTest{ 0x69, 0x80, 0x00, 0xC9, 0x00, 0x02 };
+            static std::uint8_t* widenedRom = nullptr;
+            static std::size_t firstTest = 0;
+            auto* const rom = Read<std::uint8_t*>(machine + romOffset);
+            if (margin == 0 || !rom || Read<std::size_t>(machine + romSizeOffset) < codeSize)
+                return;
+            if (rom == widenedRom && !std::equal(originalTest.begin(), originalTest.end(), rom + firstTest))
+                return;
+            widenedRom = rom;
+            int count = 0;
+            for (auto* at = rom; (at = std::search(at, rom + codeSize, originalTest.begin(), originalTest.end())) != rom + codeSize; ++count)
+            {
+                if (count == 0)
+                    firstTest = static_cast<std::size_t>(at - rom);
+                std::ranges::copy(widerTest, at);
+            }
+            SPDLOG_INFO("Dracula X: {} sprite range tests widened.", count);
         }
 
         Dot BackgroundColor(int background, int screenX, int line)
@@ -3548,10 +3706,8 @@ namespace DraculaX
         int PictureWidth()
         {
             constexpr float pixelAspect = 8.0f / 7.0f;
-            if (!Settings::Get().isWide)
-                return stockWidth;
-            const RECT target = GameWindow::TargetRect();
-            const float aspect = static_cast<float>(target.right - target.left) / static_cast<float>(target.bottom - target.top);
+            constexpr float stockAspect = stockWidth * pixelAspect / stockHeight;
+            const float aspect = Settings::PictureAspect(GameWindow::TargetSize(), stockAspect);
             return std::clamp(static_cast<int>(std::lround(stockHeight * aspect / pixelAspect / 2.0f)) * 2, stockWidth, widestPicture);
         }
 
@@ -3577,11 +3733,14 @@ namespace DraculaX
         {
             constexpr std::size_t lineOffset = 0x20624;
             const int line = Read<int>(state + lineOffset);
-            if (Settings::Get().isWide && machine && line >= 0 && line < stockHeight)
+            if (machine && line >= 0 && line < stockHeight)
             {
                 video = state;
                 if (line == 0)
+                {
+                    WidenSpriteRange();
                     StartFrame();
+                }
                 if (margin > 0 || Look::IsActive())
                     DrawLine(line);
             }
@@ -3693,8 +3852,48 @@ MenuGrandSelect.exec <- function()
   if (::aar_start_game < 0) return ::aar_original_select.call(this);
   local result = m_items[::aar_start_game];
   ::aar_start_game = -1;
+  ::g_menu_sound.stop_bgm_all();
   result["regionTag"] <- m_region;
   return result;
+}
+)";
+
+        constexpr std::string_view loadLatestSaveScript = R"(
+if (!("aar_loads_latest" in getroottable())) ::aar_loads_latest <- true;
+::aar_original_load_check <- ::play_standalone_load_check_when_start;
+
+function aar_is_newer(_first, _second)
+{
+  if (!_second) return true;
+  local difference = _first.HI - _second.HI;
+  if (difference != 0) return difference > 0;
+  if ((_first.LW < 0) != (_second.LW < 0)) return _first.LW < 0;
+  return _first.LW > _second.LW;
+}
+
+function aar_find_latest_save(_saves)
+{
+  local latest = null;
+  local latestTime = null;
+  for (local id = 0; id < ::get_backup_segment_num(BackupSegmentTypes.EMU_STATE); id++) {
+    local save = _saves.load_state_info(id, false);
+    if (!save || save.root._01_added_value._00_title_id != _saves._get_titleId()) continue;
+    local time = { HI = save.root._01_added_value._01_tick_HI, LW = save.root._01_added_value._02_tick_LW };
+    if (!::aar_is_newer(time, latestTime)) continue;
+    latest = id;
+    latestTime = time;
+  }
+  return latest;
+}
+
+function play_standalone_load_check_when_start(_title_control)
+{
+  if (!::aar_loads_latest) return ::aar_original_load_check(_title_control);
+  ::aar_loads_latest = false;
+  if (::get_backup_is_disabled()) return false;
+  local latest = ::aar_find_latest_save(BackupStatedata(::g_backup_control, false));
+  if (latest == null || !::load_state_data(latest)) ::request_reset_emulator();
+  return false;
 }
 )";
 
@@ -3756,6 +3955,8 @@ function set2emu_screen_parameter(_systemdata, _emu_task)
                 script.replace(script.find("{}"), 2, std::to_string(settings.startGame - 1));
                 return script;
             }
+            if (isScript("play_standalone_sub.nut") && settings.loadLatestSave)
+                return std::string(loadLatestSaveScript);
             return {};
         }
 

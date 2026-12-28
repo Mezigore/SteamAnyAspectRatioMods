@@ -4,7 +4,7 @@
 
 ![Castlevania Advance Collection at 4:3, 16:10 and 48:9](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/Castlevania%20Advance%20Collection/demo.jpg)
 
-Circle of the Moon, Harmony of Dissonance, Aria of Sorrow and Dracula X fill the whole screen, from 4:3 to 48:9. You see more of the room, and in the first three games also the rooms next to it.
+Circle of the Moon, Harmony of Dissonance, Aria of Sorrow and Dracula X fill the whole screen, from 4:3 to 48:9. You see more of the room, and the view stops at its ends as in the original.
 
 ## Install
 
@@ -26,7 +26,7 @@ Edit `Width` and `Height` in `AdvanceCollection_ARFix.ini`. The default is 1280x
 
 ## Look around
 
-Hold the right stick to look around the room while you play. The health bar stays in place, and the view stops at the edge of the room.
+Hold the right stick to look around the room while you play. On a 4:3 screen, set `WideMode = Wide` for this. The health bar stays in place, and the view stops at the edge of the room.
 
 ## Map
 
@@ -36,17 +36,19 @@ A small see-through map shows the explored castle in the top right corner while 
 
 All settings are in `AdvanceCollection_ARFix.ini`:
 
-- `Wide`: `true` shows more of the room, `false` keeps the original picture.
+- `WideMode`: `Auto` decides by your screen, a wider screen shows more of the room. `Wide` always shows the wide picture, with all the wide settings here. `False` keeps the original picture on every screen, with the map over it. The default is `Auto`.
+- `StopAtRoomEdges`: `true` stops the view at the ends of a room, as in the original. `false` keeps your character in the middle, and you see the next room there.
 - `ShowNeighbours`: `true` shows the rooms next to the current one, `false` leaves those areas black.
-- `LookAround`: `true` lets the right stick look around the room, `false` turns that off.
+- `LookAround`: `true` lets the right stick look around the room, `false` turns that off. Only with the wide picture, not on a 4:3 screen with `WideMode = Auto`.
 - `LookDistance`: how far the right stick looks, from `0` to `100`. The default is `50`, half a screen.
 - `ClickResizesMap`: `true` lets a click of the right stick change the map, `false` turns that off.
 - `ShowMap`: `true` shows the map while you play, `false` hides it.
 - `MapOpacity`: how solid the map is, from `0` to `100`. The default is `80`.
 - `Skip`: `true` skips the logos and the opening movie, `false` plays them.
 - `Game`: what starts first. `0` is the collection menu, `1` Circle of the Moon, `2` Harmony of Dissonance, `3` Aria of Sorrow, `4` Dracula X.
+- `LoadLatestSave`: `true` also loads your latest save state of that game.
 
-Restart the game after changing the resolution, `Wide`, `Skip` or `Game`.
+Restart the game after changing the resolution, `WideMode`, `Skip` or `Game`.
 
 ## Known issues
 
