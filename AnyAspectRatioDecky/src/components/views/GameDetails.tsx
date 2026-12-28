@@ -1,7 +1,7 @@
 import { ButtonItem, DialogButton, PanelSectionRow } from "@decky/ui";
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { APPLIED_BLUE, HIGHLIGHT_YELLOW } from "../../services/formatters";
+import { APPLIED_BLUE, NOTE_STYLE } from "../../services/formatters";
 import { isEditableIniLine } from "../../services/modals";
 import { gameName, isFolderGame, type ModLogResult, type SupportedGame } from "../../services/types";
 import { EditableValue } from "./EditableValue";
@@ -21,26 +21,37 @@ function tagLabel(tag: string): string {
   return tag
     .replace(/[-_]/g, " ")
     .replace(/(\d+)x(\d+) to (\d+)x(\d+)/g, "$1:$2 -> $3:$4")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+    .replace(/\b(fov|wip|f9)\b/g, (word) => word.toUpperCase())
+    .replace(/\breadme\b/g, "ReadMe")
+    .replace(/ (report to )(\w)/, (_, prefix, initial) => ` — ${prefix}${initial.toUpperCase()}`)
+    .replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-export function GameTitle({ game, index, unresolved = false }: {
-  game: SupportedGame; index?: number; unresolved?: boolean;
-}) {
-  const color = unresolved ? "#9e9e9e" : game.manual ? "#ff9830" : game.matched_by_executable ? "#9e9e9e" : APPLIED_BLUE;
+export function gameDescription(game: SupportedGame, unresolved = false) {
+  const tags = [
+    ...(game.display_tags ?? []).map(tagLabel),
+    game.manual && t("Manual install"),
+    game.offline_only && t("Offline"),
+    game.source_kind === "local_archive" && t("Custom"),
+    isFolderGame(game) ? t("Folder") : (unresolved || game.matched_by_executable) && ".exe",
+    game.runtime,
+  ].filter(Boolean).join(" · ");
+  if (!tags && !game.update_available) return undefined;
   return (
-    <strong style={{ display: "block", overflowWrap: "anywhere", color }}>
-      {index !== undefined && `${index + 1}. `}
-      {gameName(game)}
-      {[...(game.display_tags ?? []), ...(game.manual ? ["manual"] : [])].map((tag) =>
-        ` (${tagLabel(tag)})`,
-      )}
-      {game.offline_only && ` (${t("Offline")})`}
-      {game.source_kind === "local_archive" && ` (${t("Custom")})`}
-      {game.update_available && <span style={{ color: HIGHLIGHT_YELLOW }}>{` (${t("New")})`}</span>}
-      {isFolderGame(game) ? ` (${t("Folder")})` : (unresolved || game.matched_by_executable) && " (.exe)"}
-      {game.runtime && <span style={{ color: "#9e9e9e", fontWeight: "normal" }}>{` - ${game.runtime}`}</span>}
-    </strong>
+    <span style={{ overflowWrap: "anywhere" }}>
+      {game.update_available && <strong>{t("New")}</strong>}
+      {game.update_available && tags && " · "}{tags}
+    </span>
+  );
+}
+
+export function GameTitle({ game }: { game: SupportedGame }) {
+  const description = gameDescription(game);
+  return (
+    <div style={{ paddingTop: "12px", overflowWrap: "anywhere" }}>
+      <strong style={{ fontWeight: 600, color: "#dcdedf" }}>{gameName(game)}</strong>
+      {description && <div style={NOTE_STYLE}>{description}</div>}
+    </div>
   );
 }
 
@@ -126,7 +137,7 @@ export function GameDetails({ game, view, readme, logs, ini, onBack, onIniCommit
           {game.mod_files.length > 0 && (
             <PanelSectionRow>
               <DialogButton
-                style={{ width: "auto", minWidth: 0, padding: "4px 10px", fontSize: "0.85em", color: "#8b929a" }}
+                style={{ width: "100%", minWidth: 0, padding: "8px", margin: "8px 0" }}
                 onClick={() => setShowFiles((shown) => !shown)}
               >
                 {t("Mod files ({count})", { count: game.mod_files.length })}

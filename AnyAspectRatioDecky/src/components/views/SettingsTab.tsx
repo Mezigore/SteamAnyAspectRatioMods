@@ -334,7 +334,7 @@ export function SettingsTab({ onDataChanged, onHiddenChanged }: { onDataChanged:
         )}
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={busy || !info} onClick={confirmUpdateCurrent}>
-            <span style={info?.settings.ini_resolution_update_pending ? PENDING_STYLE : undefined}>
+            <span style={info?.settings.ini_resolution_update_pending ? { fontWeight: "bold" } : undefined}>
               {t("Update current")}{info?.settings.ini_resolution_update_pending ? " *" : ""}
             </span>
           </ButtonItem>

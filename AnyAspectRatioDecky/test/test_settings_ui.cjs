@@ -199,13 +199,13 @@ test("a committed dimension is saved at once and highlights update current", asy
   let tree = h.render();
   assert.equal(h.field(tree, RES, WIDTH).props.value, "1920");
   assert.ok(h.find(tree, (item) => item.props?.role === "status" && h.text(item) === "Resolution saved."));
-  assert.equal(h.button(tree, RES, "Update current").props.children.props.style.color, "#ff9830");
+  assert.equal(h.text(h.button(tree, RES, "Update current")), "Update current *");
   assert.ok(pending(h, tree));
   h.button(tree, RES, "Update current").props.onClick();
   assert.match(h.modals[0].props.strDescription, /1920 x 800/);
   await h.modals[0].props.onOK();
   tree = h.render();
-  assert.equal(h.button(tree, RES, "Update current").props.children.props.style, undefined);
+  assert.equal(h.text(h.button(tree, RES, "Update current")), "Update current");
   assert.equal(pending(h, tree), undefined);
   assert.deepEqual(h.errors, []);
 });
@@ -216,14 +216,14 @@ test("failed batch update keeps the saved resolution reminder", async () => {
   await h.commit(RES, WIDTH, "1920");
   h.button(h.render(), RES, "Update current").props.onClick();
   await h.modals[0].props.onOK();
-  assert.equal(h.button(h.render(), RES, "Update current").props.children.props.style.color, "#ff9830");
+  assert.equal(h.text(h.button(h.render(), RES, "Update current")), "Update current *");
 });
 
 test("saved reminder appears after reopening settings", async () => {
   const h = createSettingsHarness();
   h.settings.ini_resolution_update_pending = true;
   await h.initialize();
-  assert.equal(h.button(h.render(), RES, "Update current").props.children.props.style.color, "#ff9830");
+  assert.equal(h.text(h.button(h.render(), RES, "Update current")), "Update current *");
 });
 
 test("a rejected dimension shows the error and keeps the saved value", async () => {

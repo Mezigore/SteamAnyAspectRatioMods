@@ -1,19 +1,21 @@
 import { ButtonItem, DialogButton, Focusable, Navigation, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { HIGHLIGHT_YELLOW, MOD_LOG_BUTTON_STYLE } from "../../services/formatters";
+import { Fragment } from "react";
+import { HIGHLIGHT_YELLOW, NOTE_STYLE } from "../../services/formatters";
 import { openAuthorPage } from "../../services/modals";
 import { DESKTOP_ACTIONS } from "../../services/platform";
-import { applyBlocked, needsWindowsBuild, type SupportedGame } from "../../services/types";
-import { GameTitle } from "./GameDetails";
+import { applyBlocked, gameName, needsWindowsBuild, type SupportedGame } from "../../services/types";
+import { gameDescription, GameTitle } from "./GameDetails";
 import { t } from "../../i18n";
 
+// Desktop lays nested sections out as a grid. On Steam each section adds another 16px inset.
+const CardSection = DESKTOP_ACTIONS ? PanelSection : Fragment;
 // minWidth 0: Steam's DialogButton has a 160px minimum, so two of them overflow the 300px Quick Access panel.
-const ACTION_BUTTON_STYLE = { flex: "1 1 0", minWidth: 0, height: "36px", padding: "4px" };
+const ACTION_BUTTON_STYLE = { flex: "1 1 0", minWidth: 0, minHeight: "36px", padding: "4px", overflowWrap: "anywhere" } as const;
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 type Props = {
   first: SupportedGame;
   game: SupportedGame | undefined;
-  index: number;
   groupId: string | null | undefined;
   toggleRevision: number;
   updating: boolean;
@@ -32,48 +34,50 @@ type Props = {
 };
 
 export function GameCard({
-  first, game, index, groupId, toggleRevision, updating, progress, readmeLoading, showFolder,
+  first, game, groupId, toggleRevision, updating, progress, readmeLoading, showFolder,
   onSelect, onApply, onClear, onEdit, onReadme, onLog, onChooseDownload,
 }: Props) {
+  const name = gameName(game ?? first);
+  const label = (
+    <span style={{ overflowWrap: "anywhere" }}>
+      {game?.file_status === "partial" ? `${name} · ${t("Apply")} *` : name}
+    </span>
+  );
   if (!game) {
     return (
-      <PanelSection>
-        <PanelSectionRow>
-          <GameTitle game={first} index={index} unresolved />
-        </PanelSectionRow>
+      <CardSection>
         <PanelSectionRow>
           <ToggleField
             key={`${groupId}-${toggleRevision}`}
-            label={t("Apply")}
+            label={label}
+            description={gameDescription(first, true)}
             checked={false}
             disabled={updating}
             onChange={(checked) => { if (checked) onSelect(); }}
           />
         </PanelSectionRow>
-      </PanelSection>
+      </CardSection>
     );
   }
 
   const authorPage = game.download_page;
   const needsZip = !!authorPage && !game.download_file && game.file_status !== "complete";
-  const toggle = (
-    <ToggleField
-      key={`${game.steam_app_id}-${toggleRevision}`}
-      label={game.file_status === "partial" ? `${t("Apply")} *` : t("Apply")}
-      checked={game.file_status === "complete"}
-      disabled={updating || !game.game_path || needsZip || (applyBlocked(game) && game.file_status !== "complete")}
-      onChange={(checked) => onApply(game, checked)}
-    />
-  );
-  const log = game.log_files?.length ? (
-    <DialogButton style={MOD_LOG_BUTTON_STYLE} disabled={updating} onClick={() => onLog(game)}>
-      {t("Log")}
-    </DialogButton>
-  ) : null;
 
   return (
-    <PanelSection>
-      <PanelSectionRow><GameTitle game={game} index={index} /></PanelSectionRow>
+    <CardSection>
+      <PanelSectionRow>
+        {game.manual ? <GameTitle game={game} /> : (
+          <ToggleField
+            key={`${game.steam_app_id}-${toggleRevision}`}
+            label={label}
+            description={gameDescription(game)}
+            bottomSeparator="none"
+            checked={game.file_status === "complete"}
+            disabled={updating || !game.game_path || needsZip || (applyBlocked(game) && game.file_status !== "complete")}
+            onChange={(checked) => onApply(game, checked)}
+          />
+        )}
+      </PanelSectionRow>
       {showFolder && game.game_path && (
         <PanelSectionRow>
           <div style={{ opacity: 0.7, fontSize: "0.85em", overflowWrap: "anywhere" }}>{game.game_path}</div>
@@ -114,7 +118,7 @@ export function GameCard({
         </PanelSectionRow>
       )}
       <PanelSectionRow>
-        <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", justifyContent: "center", width: "100%" }}>
+        <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", width: "100%", padding: game.manual ? "8px 0 4px" : "4px 0 12px" }}>
           {DESKTOP_ACTIONS && (
             <DialogButton
               style={ACTION_BUTTON_STYLE}
@@ -149,7 +153,7 @@ export function GameCard({
                 </DialogButton>
               )}
               <DialogButton
-                style={game.manual && !DESKTOP_ACTIONS ? { ...ACTION_BUTTON_STYLE, flex: "0 0 60%" } : ACTION_BUTTON_STYLE}
+                style={ACTION_BUTTON_STYLE}
                 onClick={() => authorPage ? Navigation.NavigateToExternalWeb(authorPage) : onReadme(game)}
                 disabled={readmeLoading}
               >
@@ -166,16 +170,16 @@ export function GameCard({
               {t("Args")}
             </DialogButton>
           )}
+          {!!game.log_files?.length && (
+            <DialogButton style={ACTION_BUTTON_STYLE} disabled={updating} onClick={() => onLog(game)}>
+              {t("Log")}
+            </DialogButton>
+          )}
         </Focusable>
       </PanelSectionRow>
       {game.manual ? (
         <PanelSectionRow>
-          {log ? (
-            <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
-              <div style={{ flex: 1 }}>{t("Manual install — see the ReadMe")}</div>
-              {log}
-            </Focusable>
-          ) : <div>{t("Manual install — see the ReadMe")}</div>}
+          <div style={NOTE_STYLE}>{t("Manual install — see the ReadMe")}</div>
         </PanelSectionRow>
       ) : (
         <>
@@ -188,14 +192,6 @@ export function GameCard({
               </div>
             </PanelSectionRow>
           )}
-          <PanelSectionRow>
-            {log ? (
-              <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "16px", width: "100%" }}>
-                <div style={{ flex: 1, minWidth: 0 }}>{toggle}</div>
-                {log}
-              </Focusable>
-            ) : toggle}
-          </PanelSectionRow>
           {game.file_status === "partial" && (
             <PanelSectionRow>
               <ButtonItem layout="below" disabled={updating || !game.game_path} onClick={() => onApply(game, false)}>
@@ -217,6 +213,6 @@ export function GameCard({
           )}
         </>
       )}
-    </PanelSection>
+    </CardSection>
   );
 }

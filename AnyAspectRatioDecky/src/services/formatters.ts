@@ -1,10 +1,13 @@
 import type { updateDependencies } from "./callables";
 import { t } from "../i18n";
 
-/** Game titles on the Games tab and applied mods/authors on the Mods tab. */
+/** INI headings and applied mods in the author's list. */
 export const APPLIED_BLUE = "#64b5f6";
 /** A running mod change, and the game a dialog asks about. */
 export const HIGHLIGHT_YELLOW = "#ffd84d";
+
+export const NOTE_STYLE = { fontSize: "13px", lineHeight: 1.4, opacity: 0.9, overflowWrap: "anywhere" } as const;
+export const SUMMARY_STYLE = { ...NOTE_STYLE, fontSize: "12px" };
 
 export function formatCatalogUpdate(result: Awaited<ReturnType<typeof updateDependencies>>): string {
   const summary = `${result.catalog_changed ? t("Catalog updated") : t("Catalog already up to date")}: ` +
@@ -43,12 +46,3 @@ export function formatRelativeTime(dateString: string): string {
   if (remainingHours > 0) return t("{days}d{hours}h ago", { days: diffDays, hours: remainingHours });
   return t("{days}d ago", { days: diffDays });
 }
-
-export const MOD_LOG_BUTTON_STYLE = {
-  flex: "0 0 22%",
-  width: "22%",
-  minWidth: 0,
-  maxWidth: "25%",
-  padding: "0 4px",
-  height: "36px",
-};

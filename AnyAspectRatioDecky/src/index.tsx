@@ -104,9 +104,11 @@ function Content() {
                   if (t.id === "games") setCheckRequest((request) => request + 1);
                 }}
                 style={{
-                  flex: "1 1 0",
+                  flex: "1 1 auto",
+                  width: "auto",
                   minWidth: 0,
-                  height: "36px",
+                  minHeight: "36px",
+                  overflowWrap: "anywhere",
                   padding: "0 4px",
                   fontSize: "0.9em",
                   // An underline marks the open tab; a background colour would hide Steam's focus highlight.

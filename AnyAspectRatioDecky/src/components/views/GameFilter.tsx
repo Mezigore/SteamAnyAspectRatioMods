@@ -3,11 +3,20 @@ import { INLINE_TEXT_INPUT } from "../../services/platform";
 import { editInDialog } from "../modals/TextInputModal";
 import { t } from "../../i18n";
 
-const CLEAR_BUTTON_STYLE = { flex: "0 0 auto", minWidth: "64px", width: "auto", padding: "6px 12px" };
+const CLEAR_BUTTON_STYLE = { flex: "0 0 auto", minWidth: 0, width: "auto", maxWidth: "50%", padding: "0 8px", height: "36px", fontSize: "14px" };
 const FIELD_STYLE = {
-  flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px", textAlign: "left" as const,
-  background: "rgba(0, 0, 0, 0.35)", border: "1px solid rgba(255, 255, 255, 0.2)", borderRadius: "4px",
+  flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "8px", padding: "0 10px",
+  height: "36px", fontSize: "14px", textAlign: "left" as const,
 };
+
+export function ClockIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75">
+      <circle cx="9" cy="9" r="7.5" />
+      <path d="M9 4.5V9l3 2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function SearchIcon() {
   return (
@@ -48,7 +57,7 @@ export function GameFilter({ value, onChange }: { value: string; onChange: (valu
     <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
       <DialogButton style={FIELD_STYLE} onClick={edit}>
         <SearchIcon />
-        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+        <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {value || t("Filter games by name")}
         </span>
       </DialogButton>
