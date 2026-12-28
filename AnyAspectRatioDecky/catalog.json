@@ -198,8 +198,8 @@
       "executable": "game.exe",
       "source": {
         "kind": "archive",
-        "path": "Castlevania Dominus Collection/Castlevania-Dominus-Collection-v1.0.6.zip",
-        "sha256": "ca292df0f59b95f63e7c7ccdb360e7f8e902a3ea473d3c5282614ddad24f3273"
+        "path": "Castlevania Dominus Collection/Castlevania-Dominus-Collection-v1.0.7.zip",
+        "sha256": "861a1fd6b378924f7766323bdd182dbeba43ac6f1f256448033c2c32caf9b933"
       },
       "files": ["winmm.dll", "DominusCollection_ARFix.asi", "DominusCollection_ARFix.ini"],
       "ini_file": "DominusCollection_ARFix.ini",

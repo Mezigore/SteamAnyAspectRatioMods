@@ -3475,6 +3475,7 @@ namespace WideView
         std::atomic<Point> stagePosition;
         std::atomic<Point> characterPosition;
         std::atomic<Point> look;
+        std::atomic<Point> lookFromExactCamera;
         std::atomic<Point> stickLook;
         Point matrixOffset;
 
@@ -3561,10 +3562,19 @@ namespace WideView
         void FollowCamera()
         {
             constexpr float fixedPointOne = 4096.0f;
-            Point offset = stickLook;
+            const Point wanted = stickLook;
+            Point offset = wanted;
+            Point exactOffset = wanted;
             if (cameraPosition && IsPlaying() && viewWidth > stockWidth && Settings::Get().doesViewStopAtRoomEdges)
-                offset.x = OffsetInsideRoom(offset.x, std::trunc(cameraPosition[0] / fixedPointOne));
+            {
+                const float exactCamera = cameraPosition[0] / fixedPointOne;
+                const float camera = std::trunc(exactCamera);
+                offset.x = OffsetInsideRoom(wanted.x, camera);
+                const bool isViewHeld = offset.x != wanted.x;
+                exactOffset.x = isViewHeld ? offset.x + camera - exactCamera : offset.x;
+            }
             look = offset;
+            lookFromExactCamera = exactOffset;
         }
 
         template <Register object>
@@ -3580,19 +3590,25 @@ namespace WideView
             {
                 std::optional<ShiftedPosition> shifted;
                 if (isScene)
-                    shifted.emplace(cameraPosition, look.load());
+                    shifted.emplace(cameraPosition, lookFromExactCamera.load());
                 drawObject(drawn);
             }
             objectBeingDrawn = outer;
             context.rip += callSize;
         }
 
-        Point LayerPosition(const std::uint8_t* layer)
+        Point ExactLayerPosition(const std::uint8_t* layer)
         {
             constexpr int positionOffset = 0xC;
-            constexpr int fixedPointOne = 4096;
+            constexpr float fixedPointOne = 4096.0f;
             const auto* const position = reinterpret_cast<const std::int32_t*>(layer + positionOffset);
-            return { static_cast<float>(position[0] / fixedPointOne), static_cast<float>(position[1] / fixedPointOne) };
+            return { position[0] / fixedPointOne, position[1] / fixedPointOne };
+        }
+
+        Point LayerPosition(const std::uint8_t* layer)
+        {
+            const Point position = ExactLayerPosition(layer);
+            return { std::trunc(position.x), std::trunc(position.y) };
         }
 
         float RoomLeft()
@@ -4490,12 +4506,18 @@ namespace WideView
             return { rate[0] / fixedPointOne, rate[1] / fixedPointOne };
         }
 
+        float LayerOffset(float layerPosition, float exactOffset, float rate)
+        {
+            constexpr float tolerance = 1.0f / 64.0f;
+            const float moved = layerPosition - exactOffset * rate;
+            return std::trunc(layerPosition) - std::trunc(moved + std::copysign(tolerance, moved));
+        }
+
         void ShiftRange(SafetyHookContext& context, const Operand& first, const Operand& last, const Operand& position,
-                        float offset, float rate)
+                        float offset, float ownOffset)
         {
             if (offset == 0.0f)
                 return;
-            const float ownOffset = std::round(offset * rate);
             first.Set(context, first.Get(context) + static_cast<int>(std::floor(ownOffset / tileSize)));
             last.Set(context, last.Get(context) + static_cast<int>(std::ceil(ownOffset / tileSize)));
             position.Set(context, position.Get(context) + static_cast<int>(offset - ownOffset));
@@ -4514,7 +4536,7 @@ namespace WideView
             constexpr float unitsPerPixel = 4096.0f / 28.0f;
             FollowCamera();
             const std::uint8_t* const layer = stageLayer + static_cast<std::ptrdiff_t>(slot) * profile->layerSize;
-            const Point offset = IsPlaying() ? look.load() : Point{};
+            const Point offset = IsPlaying() ? lookFromExactCamera.load() : Point{};
             const Point rate = ScrollRate(layer);
             const int pieces = static_cast<int>(std::ceil(Margin() / stockWidth));
             for (int piece = -pieces; piece <= pieces; ++piece)
@@ -4535,9 +4557,12 @@ namespace WideView
             range.first.Set(context, range.first.Get(context) - extra);
             range.last.Set(context, range.last.Get(context) + extra);
             const Point offset = look;
-            const Point rate = ScrollRate(reinterpret_cast<const std::uint8_t*>(context.*range.layer));
-            ShiftRange(context, range.first, range.last, range.positionX, offset.x, rate.x);
-            ShiftRange(context, range.firstRow, range.lastRow, range.positionY, offset.y, rate.y);
+            const Point exactOffset = lookFromExactCamera;
+            const auto* const layer = reinterpret_cast<const std::uint8_t*>(context.*range.layer);
+            const Point position = ExactLayerPosition(layer);
+            const Point rate = ScrollRate(layer);
+            ShiftRange(context, range.first, range.last, range.positionX, offset.x, LayerOffset(position.x, exactOffset.x, rate.x));
+            ShiftRange(context, range.firstRow, range.lastRow, range.positionY, offset.y, LayerOffset(position.y, exactOffset.y, rate.y));
         }
 
         void OnTileRange(SafetyHookContext& context)
@@ -4969,6 +4994,7 @@ namespace WideView
             roomWidth = stockWidth;
             roomHeight = stockHeight;
             look = Point{};
+            lookFromExactCamera = Point{};
             stickLook = Point{};
             profile = nullptr;
         }
