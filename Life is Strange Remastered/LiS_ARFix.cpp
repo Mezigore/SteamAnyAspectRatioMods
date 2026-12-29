@@ -62,6 +62,44 @@ namespace
     std::atomic<bool> wantFullscreen{false};
     ULONGLONG lastRequest = 0;
 
+    struct CanvasLayout
+    {
+        float left;
+        float top;
+        float right;
+        float bottom;
+        float anchorLeft;
+        float anchorTop;
+        float anchorRight;
+        float anchorBottom;
+        float alignX;
+        float alignY;
+
+        bool HasAnchor(float x, float y) const
+        {
+            return anchorLeft == x && anchorRight == x && anchorTop == y && anchorBottom == y;
+        }
+    };
+
+    struct CornerElement
+    {
+        const char* name;
+        float left;
+        float top;
+        float alignX;
+        float alignY;
+        float cornerX;
+        float cornerY;
+    };
+
+    constexpr float hudWidth = 1920.0f;
+    constexpr float hudHeight = 1080.0f;
+    constexpr CornerElement cornerElements[]{{"Inventory", 918.59f, -440.0f, 1.0f, 0.5f, 1.0f, 0.0f},
+                                             {"Journal notice", 940.0f, 520.0f, 1.0f, 1.0f, 1.0f, 1.0f},
+                                             {"Autosave icon", -912.0f, 248.0f, 0.0f, 0.0f, 0.0f, 1.0f}};
+    SafetyHookInline canvasSlotHook;
+    bool usesScreenCorners = true;
+
     void Notify(const char* message)
     {
         OutputDebugStringA(message);
@@ -374,6 +412,86 @@ namespace
         matrix[5] = aspect / tanHorizontal;
     }
 
+    CanvasLayout& LayoutOf(uint8_t* slot)
+    {
+        constexpr size_t slotLayout = 0x38;
+        return *reinterpret_cast<CanvasLayout*>(slot + slotLayout);
+    }
+
+    const CornerElement* FindCornerElement(const CanvasLayout& element)
+    {
+        const auto isNear = [](float first, float second) { return std::fabs(first - second) < 1.0f; };
+        if (!element.HasAnchor(0.5f, 0.5f))
+            return nullptr;
+        for (const auto& corner : cornerElements)
+            if (isNear(element.left, corner.left) && isNear(element.top, corner.top) && element.alignX == corner.alignX &&
+                element.alignY == corner.alignY)
+                return &corner;
+        return nullptr;
+    }
+
+    bool FillWindowWithPanelOf(uint8_t* slot)
+    {
+        constexpr size_t slotParent = 0x28;
+        constexpr size_t widgetSlot = 0x28;
+        auto* const panel = *reinterpret_cast<uint8_t**>(slot + slotParent);
+        auto* const panelSlot = panel ? *reinterpret_cast<uint8_t**>(panel + widgetSlot) : nullptr;
+        if (!panelSlot)
+            return false;
+        auto& area = LayoutOf(panelSlot);
+        const bool isFilled = area.anchorLeft == 0.0f && area.anchorTop == 0.0f && area.anchorRight == 1.0f &&
+                              area.anchorBottom == 1.0f;
+        if (isFilled)
+            return true;
+        if (!area.HasAnchor(0.5f, 0.5f) || area.left != -hudWidth / 2 || area.top != -hudHeight / 2 ||
+            area.right != hudWidth || area.bottom != hudHeight)
+            return false;
+        area = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, area.alignX, area.alignY};
+        canvasSlotHook.call<void>(panelSlot);
+        return true;
+    }
+
+    void __fastcall PlaceCanvasSlot(uint8_t* slot)
+    {
+        auto& element = LayoutOf(slot);
+        const auto* corner = FindCornerElement(element);
+        if (corner && FillWindowWithPanelOf(slot))
+        {
+            element.left -= (corner->cornerX - 0.5f) * hudWidth;
+            element.top -= (corner->cornerY - 0.5f) * hudHeight;
+            element.anchorLeft = element.anchorRight = corner->cornerX;
+            element.anchorTop = element.anchorBottom = corner->cornerY;
+            logFile->info("{} moved to the screen corner", corner->name);
+        }
+        canvasSlotHook.call<void>(slot);
+    }
+
+    void HookCanvasSlots()
+    {
+        std::vector<uintptr_t> matches;
+        ForEachMatch(Memory::PatternToBytes("0F 10 49 38 48 8B D9 33 FF 48 8B 49 68 48 85 C9 74"), true,
+                     [&](uintptr_t match) {
+                         matches.push_back(match);
+                         return false;
+                     });
+        constexpr size_t maxPrologue = 0x40;
+        uintptr_t function = matches.size() == 1 ? matches[0] & ~uintptr_t{0xF} : 0;
+        const uintptr_t lowest = function - maxPrologue;
+        while (function > lowest && *reinterpret_cast<const uint8_t*>(function - 1) != 0xCC)
+            function -= 0x10;
+        if (!function || function <= lowest)
+        {
+            logFile->error("HUD placement function: {} candidates; the HUD keeps its 16:9 position", matches.size());
+            return;
+        }
+        auto hook = SafetyHookInline::create(reinterpret_cast<void*>(function), PlaceCanvasSlot,
+                                             SafetyHookInline::StartDisabled);
+        if (hook)
+            canvasSlotHook = std::move(*hook);
+        const bool isEnabled = canvasSlotHook && canvasSlotHook.enable().has_value();
+        logFile->info("HUD placement function: game+0x{:X}{}", function - imageBase, isEnabled ? "" : ", hook failed");
+    }
+
     BOOL CALLBACK FindWindowCallback(HWND window, LPARAM parameter)
     {
         DWORD process = 0;
@@ -478,9 +596,10 @@ namespace
         screenPercentage = static_cast<int>(GetPrivateProfileIntW(L"Render", L"OverrideResolutionQuality", 0, ini.c_str()));
         if (screenPercentage < 0 || screenPercentage > 200)
             screenPercentage = 0;
-        logFile->info("{} {}.{}.{}: Resolution={}x{}, FOV Multiplier={:.3f}, OverrideResolutionQuality={}", fixName,
-                      VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, targetWidth, targetHeight, fovMultiplier,
-                      screenPercentage);
+        usesScreenCorners = GetPrivateProfileIntW(L"HUD", L"ScreenCorners", 1, ini.c_str()) != 0;
+        logFile->info("{} {}.{}.{}: Resolution={}x{}, FOV Multiplier={:.3f}, OverrideResolutionQuality={}, HUD ScreenCorners={}",
+                      fixName, VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, targetWidth, targetHeight, fovMultiplier,
+                      screenPercentage, usesScreenCorners);
 
         imageBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
         LoadSections();
@@ -504,6 +623,8 @@ namespace
             Notify("LiS_ARFix: unsupported game version. See LiS_ARFix.log.");
             return 0;
         }
+        if (usesScreenCorners)
+            HookCanvasSlots();
         FindVariable(setRes);
         if (screenPercentage > 0)
             FindVariable(screenPercentageVariable);

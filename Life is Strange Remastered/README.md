@@ -33,12 +33,16 @@ Multiplier = 1.0
 
 [Render]
 OverrideResolutionQuality = 100
+
+[HUD]
+ScreenCorners = 1
 ```
 
 `Width` and `Height` set the resolution. `0` uses your screen resolution (borderless fullscreen). Any other size, for example `1280` and `800`, runs the game in a borderless window of that size.
 The in-game Screen Resolution setting is overridden by the mod.
 `Multiplier` scales the camera field of view (0.5 to 2.0), cutscenes included.
 `OverrideResolutionQuality` sets the 3D render scale in percent. The game renders blurry by default (for example 71% on Steam Deck); `100` gives pixel-to-pixel clarity. Lower is faster but blurrier, `0` keeps the game's own setting.
+`ScreenCorners` keeps the inventory icons, the journal and message notices and the autosave icon in the corners of the screen. `0` leaves them at the edge of the middle 16:9 area.
 
 ## Known issues
 
