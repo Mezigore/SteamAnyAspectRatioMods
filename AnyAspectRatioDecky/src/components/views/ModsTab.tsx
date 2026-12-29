@@ -53,8 +53,16 @@ const siteName = (url: string) => {
   return site.charAt(0).toUpperCase() + site.slice(1);
 };
 
-const AppliedCount = ({ applied, total }: { applied: number; total: number }) => {
+const AppliedCount = ({ applied, total, compact = false }: { applied: number; total: number; compact?: boolean }) => {
   const [before, after] = t("{applied} of {total} mods applied", { applied: "\u0000", total }).split("\u0000");
+  // The author row is narrow: numbers only there, the full sentence stays for screen readers and in the author's dialog.
+  if (compact) {
+    return (
+      <span aria-label={`${before}${applied}${after}`}>
+        {applied ? <strong>{applied}</strong> : applied}/{total}
+      </span>
+    );
+  }
   return (
     <span>
       {before}{applied ? <strong>{applied}</strong> : applied}{after}
@@ -270,7 +278,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
                 onClick={() => showAuthorMods(author, applied)}
               >
                 <span style={{ fontSize: "15px", fontWeight: 600, overflowWrap: "anywhere" }}>{author.name}</span>
-                <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} /></span>
+                <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} compact /></span>
               </DialogButton>
               <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", marginTop: "6px", flexWrap: "wrap" }}>
                 {links.map((link) => (
