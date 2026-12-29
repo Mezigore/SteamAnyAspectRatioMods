@@ -4,6 +4,7 @@ import {
   ConfirmModal,
   DialogButton,
   DropdownItem,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   ToggleField,
@@ -313,7 +314,7 @@ export function SettingsTab({ onDataChanged, onHiddenChanged }: { onDataChanged:
         {field(t("Height (pixels)"), "ini_resolution_height", true)}
         {resolutionChoices.length > 0 && (
           <PanelSectionRow>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", width: "100%" }}>
+            <Focusable flow-children="grid" style={{ display: "flex", flexWrap: "wrap", gap: "8px", width: "100%" }}>
               {resolutionChoices.map((choice) => (
                 <DialogButton
                   key={`${choice.label}-${choice.width}x${choice.height}`}
@@ -328,7 +329,7 @@ export function SettingsTab({ onDataChanged, onHiddenChanged }: { onDataChanged:
                   {t("Use {label}: {width} x {height}", { label: choice.label, width: choice.width, height: choice.height })}
                 </DialogButton>
               ))}
-            </div>
+            </Focusable>
           </PanelSectionRow>
         )}
         <PanelSectionRow>

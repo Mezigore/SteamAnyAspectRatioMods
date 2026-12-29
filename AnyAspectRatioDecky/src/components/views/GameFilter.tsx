@@ -1,4 +1,4 @@
-import { DialogButton, TextField } from "@decky/ui";
+import { DialogButton, Focusable, TextField } from "@decky/ui";
 import { INLINE_TEXT_INPUT } from "../../services/platform";
 import { editInDialog } from "../modals/TextInputModal";
 import { t } from "../../i18n";
@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 const CLEAR_BUTTON_STYLE = { flex: "0 0 auto", minWidth: "64px", width: "auto", padding: "6px 12px" };
 const FIELD_STYLE = {
   flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px", textAlign: "left" as const,
-  background: "rgba(0, 0, 0, 0.35)", border: "1px solid rgba(255, 255, 255, 0.2)", borderRadius: "4px",
+  border: "1px solid rgba(255, 255, 255, 0.2)", borderRadius: "4px",
 };
 
 function SearchIcon() {
@@ -27,7 +27,7 @@ export function GameFilter({ value, onChange }: { value: string; onChange: (valu
 
   if (INLINE_TEXT_INPUT) {
     return (
-      <div className="aar-filter" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
+      <Focusable flow-children="row" className="aar-filter" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <TextField
             value={value}
@@ -36,7 +36,7 @@ export function GameFilter({ value, onChange }: { value: string; onChange: (valu
           />
         </div>
         {clear}
-      </div>
+      </Focusable>
     );
   }
 
@@ -45,7 +45,7 @@ export function GameFilter({ value, onChange }: { value: string; onChange: (valu
     if (next !== null) onChange(next.trim());
   };
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
+    <Focusable flow-children="row" style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
       <DialogButton style={FIELD_STYLE} onClick={edit}>
         <SearchIcon />
         <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
@@ -53,6 +53,6 @@ export function GameFilter({ value, onChange }: { value: string; onChange: (valu
         </span>
       </DialogButton>
       {clear}
-    </div>
+    </Focusable>
   );
 }

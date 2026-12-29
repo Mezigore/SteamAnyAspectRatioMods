@@ -54,7 +54,7 @@ function createHarness(offline = false) {
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "@decky/ui": {
       ...Object.fromEntries(
-        ["ButtonItem", "ConfirmModal", "DialogButton", "PanelSection", "PanelSectionRow", "showModal"]
+        ["ButtonItem", "ConfirmModal", "DialogButton", "Focusable", "PanelSection", "PanelSectionRow", "showModal"]
           .map((name) => [name, name]),
       ),
       Navigation: { NavigateToExternalWeb: (url) => opened.push(url) },
@@ -111,7 +111,7 @@ test("How to use opens this device's guide in the tab, switches guides, and Back
   h.find(h.render(), (n) => n.type === "ButtonItem" && n.props.children === "How to use").props.onClick();
   let tree = page();
   assert.equal(h.find(tree, (n) => n.type === "GuideView").props.guide.id, "decky");
-  const switches = (node) => h.find(node, (n) => n.type === "div").props.children;
+  const switches = (node) => h.find(node, (n) => n.type === "Focusable").props.children;
   assert.deepEqual(switches(tree).map((button) => button.props.children), ["Manual install"]);
   switches(tree)[0].props.onClick();
   tree = page();

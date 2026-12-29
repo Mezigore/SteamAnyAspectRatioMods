@@ -88,7 +88,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "@decky/ui": {
       ...Object.fromEntries(
-        ["ButtonItem", "ConfirmModal", "DialogButton", "DropdownItem", "PanelSection", "PanelSectionRow", "ToggleField"]
+        ["ButtonItem", "ConfirmModal", "DialogButton", "DropdownItem", "Focusable", "PanelSection", "PanelSectionRow", "ToggleField"]
           .map((name) => [name, name]),
       ),
       showModal: (modal) => modals.push(modal),

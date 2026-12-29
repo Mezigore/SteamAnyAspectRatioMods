@@ -1,6 +1,7 @@
 ﻿import {
   ButtonItem,
   DialogButton,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   showModal,
@@ -670,7 +671,7 @@ function GamesTab({ dataRevision, hiddenRevision = 0, scanRequest = 0, offlineMo
       )}
       {!selectedGame && gameGroups.length > 0 && (
         <PanelSectionRow>
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
+          <Focusable flow-children="row" style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
             <div style={{ flex: 1, minWidth: 0 }}><GameFilter value={filter} onChange={setFilter} /></div>
             <DialogButton
               aria-label={sortBy === "installed" ? t("Newest first") : t("By name")}
@@ -679,7 +680,7 @@ function GamesTab({ dataRevision, hiddenRevision = 0, scanRequest = 0, offlineMo
             >
               {sortBy === "installed" ? "🕒" : "A-Z"}
             </DialogButton>
-          </div>
+          </Focusable>
         </PanelSectionRow>
       )}
       {!selectedGame && filter.trim() && (
@@ -748,7 +749,7 @@ function GamesTab({ dataRevision, hiddenRevision = 0, scanRequest = 0, offlineMo
         .filter((warning) => !warning.startsWith("Steam library is unavailable:"))
         .map((warning, index) => (
           <PanelSectionRow key={`${index}-${warning}`}>
-            <div role="status">{warning}</div>
+            <div role="status" style={{ overflowWrap: "anywhere" }}>{warning}</div>
           </PanelSectionRow>
         ))}
     </PanelSection>
