@@ -1,0 +1,33 @@
+# LIFE-IS-STRANGE-REUNION-Any-Aspect-Ratio
+
+[![GitHub](https://img.shields.io/badge/GitHub-TLin--Y-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/TLin-Y/SteamAnyAspectRatioMods) [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/lin66961)
+
+![Life is Strange: Reunion at 4:3, 16:10 and 48:9](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/Life%20is%20Strange%20Reunion/demo.jpg)
+
+The game fills the whole screen with no black bars, from 4:3 up to ultrawide and triple-monitor setups. Exploration, dialogue and cutscenes all show the full picture. Text and buttons stay in a centred 16:9 block, and Max's photos keep the framing of the original game.
+
+## 1. Install
+
+Extract the ZIP into `Iris\Binaries\Win64` inside the game folder, beside `Iris-Win64-Shipping.exe`.
+
+## 2. SteamOS / Proton / Winlator
+
+Launch option: `WINEDLLOVERRIDES="winhttp=n,b" %command%`
+
+For Winlator / Wine, add the environment variable `WINEDLLOVERRIDES` with the value `winhttp=n,b`.
+
+## 3. Custom Aspect Ratio
+
+By default the mod uses your screen or the resolution set in the game. To run another size, edit `Width` and `Height` in `[Resolution]` in `LiSReunion_ARFix.ini`. The game then runs in a borderless window of that size. On macOS the mod always uses the resolution set in the game. You can also change it while the game runs.
+
+## 4. Settings (LiSReunion_ARFix.ini)
+
+- Multiplier: field of view (1.0 = default, 0.5 to 2.0). You can change it while the game runs.
+- FillScreen: menu, pause and loading backgrounds cover the whole screen (default true).
+- KeepActive: people at the far sides of an ultrawide screen keep moving (default true).
+- FixAim: the game picks the object nearest to the centre of your screen, as on a 16:9 screen (default true).
+- Skip: skips the startup logos (default true).
+
+The journal, the collectibles pages and the videos keep their 16:9 picture. At 4:3 and 16:10 the photo result screen keeps its black bars.
+
+The bundled winhttp.dll is from Ultimate ASI Loader. Its MIT license is included in the ZIP and in the repository root.
