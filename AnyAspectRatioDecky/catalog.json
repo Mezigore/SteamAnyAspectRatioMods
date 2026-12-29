@@ -933,12 +933,30 @@
       "executable_alternatives": ["LifeIsStrangeReunion.exe"],
       "source": {
         "kind": "archive",
-        "path": "Life is Strange Reunion/Life-is-Strange-Reunion-v1.0.0.zip",
-        "sha256": "bb809fe10f173e9264fac9de019c3c2ad2556e5a36bba03924edf4cd97fe9ce5",
+        "path": "Life is Strange Reunion/Life-is-Strange-Reunion-v1.0.1.zip",
+        "sha256": "b69bdcd85bd9feb6c398f4122e04b969b20e6d84bede9aac523df82ec6c4da7f",
         "destination": "Iris/Binaries/Win64"
       },
       "files": ["Iris/Binaries/Win64/winhttp.dll", "Iris/Binaries/Win64/LiSReunion_ARFix.asi", "Iris/Binaries/Win64/LiSReunion_ARFix.ini"],
       "ini_file": "Iris/Binaries/Win64/LiSReunion_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["winhttp=n,b"]
+    },
+    {
+      "id": "life-is-strange-double-exposure",
+      "name": "Life is Strange: Double Exposure - Custom Aspect Ratio",
+      "steam_app_id": "1874000",
+      "install_dir": "LifeIsStrangeDoubleExposure",
+      "executable": "Chronos/Binaries/Win64/Chronos-Win64-Shipping.exe",
+      "executable_alternatives": ["LifeIsStrangeDoubleExposure.exe"],
+      "source": {
+        "kind": "archive",
+        "path": "Life is Strange Double Exposure/Life-is-Strange-Double-Exposure-v1.0.0.zip",
+        "sha256": "e3dcf0f029f90b9b49551edf6b1154861b6d1daad6ddd2ab8dcc7580c9d24895",
+        "destination": "Chronos/Binaries/Win64"
+      },
+      "files": ["Chronos/Binaries/Win64/winhttp.dll", "Chronos/Binaries/Win64/LiSDoubleExposure_ARFix.asi", "Chronos/Binaries/Win64/LiSDoubleExposure_ARFix.ini"],
+      "ini_file": "Chronos/Binaries/Win64/LiSDoubleExposure_ARFix.ini",
       "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
       "wine_dll_overrides": ["winhttp=n,b"]
     },

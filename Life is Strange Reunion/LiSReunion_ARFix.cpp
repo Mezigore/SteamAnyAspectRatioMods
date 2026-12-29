@@ -61,8 +61,10 @@ namespace Settings
     std::filesystem::path file;
     FILETIME loadedWriteTime{};
     float fovMultiplier = 1.0f;
+    float colorFringe = 1.0f;
     Size customResolution;
     bool fillMenus = true;
+    float maxHudRatio = 0.0f;
     bool keepPeopleActive = true;
     bool fixAim = true;
     bool skipIntro = true;
@@ -87,14 +89,22 @@ namespace Settings
         return _wcsicmp(text, L"false") != 0 && std::wcscmp(text, L"0") != 0;
     }
 
-    float ReadMultiplier()
+    float ReadNumber(const wchar_t* section, const wchar_t* key, float smallest, float largest)
     {
-        constexpr float minMultiplier = 0.5f;
-        constexpr float maxMultiplier = 2.0f;
         wchar_t text[32]{};
-        GetPrivateProfileStringW(L"FOV", L"Multiplier", L"1.0", text, static_cast<DWORD>(std::size(text)), file.c_str());
-        const float multiplier = std::wcstof(text, nullptr);
-        return multiplier >= minMultiplier && multiplier <= maxMultiplier ? multiplier : 1.0f;
+        GetPrivateProfileStringW(section, key, L"1.0", text, static_cast<DWORD>(std::size(text)), file.c_str());
+        const float number = std::wcstof(text, nullptr);
+        return number >= smallest && number <= largest ? number : 1.0f;
+    }
+
+    float ReadAspect(const wchar_t* section, const wchar_t* key, const wchar_t* standard)
+    {
+        wchar_t text[32]{};
+        GetPrivateProfileStringW(section, key, standard, text, static_cast<DWORD>(std::size(text)), file.c_str());
+        wchar_t* separator = nullptr;
+        const float width = std::wcstof(text, &separator);
+        const float height = *separator == L':' ? std::wcstof(separator + 1, nullptr) : 1.0f;
+        return width > 0.0f && height > 0.0f ? width / height : 0.0f;
     }
 
     Size ReadResolution()
@@ -116,16 +126,18 @@ namespace Settings
     void Read()
     {
         loadedWriteTime = WriteTime();
-        fovMultiplier = ReadMultiplier();
+        fovMultiplier = ReadNumber(L"FOV", L"Multiplier", 0.5f, 2.0f);
+        colorFringe = ReadNumber(L"Picture", L"ColorFringe", 0.0f, 1.0f);
         customResolution = ReadResolution();
         fillMenus = ReadSwitch(L"Menus", L"FillScreen");
+        maxHudRatio = ReadAspect(L"HUD", L"MaxRatio", L"21:9");
         keepPeopleActive = ReadSwitch(L"People", L"KeepActive");
         fixAim = ReadSwitch(L"Objects", L"FixAim");
         skipIntro = ReadSwitch(L"Intro", L"Skip");
-        SPDLOG_INFO("Resolution {}x{} (0 = in-game), FOV multiplier {:.2f}.", customResolution.width,
-                    customResolution.height, fovMultiplier);
-        SPDLOG_INFO("Fill menus {}, people active {}, fix aim {}, skip intro {}.", fillMenus, keepPeopleActive, fixAim,
-                    skipIntro);
+        SPDLOG_INFO("Resolution {}x{} (0 = in-game), FOV multiplier {:.2f}, color fringe {:.2f}.", customResolution.width,
+                    customResolution.height, fovMultiplier, colorFringe);
+        SPDLOG_INFO("Fill menus {}, HUD ratio {:.2f}, people active {}, fix aim {}, skip intro {}.", fillMenus,
+                    maxHudRatio, keepPeopleActive, fixAim, skipIntro);
     }
 
     bool ReloadWhenChanged()
@@ -295,6 +307,7 @@ namespace Resolution
 
     void** setResVariable = nullptr;
     void (*onChanged)() = nullptr;
+    void (*onFrame)() = nullptr;
     Size screen;
 
     void FindVariable()
@@ -389,7 +402,10 @@ namespace Resolution
 
     void Remember(Size viewport)
     {
-        if (viewport == std::exchange(screen, viewport))
+        const bool isSame = viewport == std::exchange(screen, viewport);
+        if (onFrame)
+            onFrame();
+        if (isSame)
             return;
         SPDLOG_INFO("Viewport {}x{}.", viewport.width, viewport.height);
         if (onChanged)
@@ -495,11 +511,13 @@ namespace Camera
         cosineToCorner = 1.0f / std::sqrt(1.0f + horizontal * horizontal + vertical * vertical);
     }
 
-    bool IsPhotoCamera(void* view)
+    bool IsPhotoCamera(void* view, float screenAspect)
     {
+        constexpr float tolerance = 0.01f;
         constexpr float widestPhoto = 1.2f;
         const bool hasOwnAspect = (Field<std::uint8_t>(view, layout.flags) & layout.constrainAspectBit) != 0;
-        return hasOwnAspect && Field<float>(view, layout.aspect) < widestPhoto;
+        const float aspect = Field<float>(view, layout.aspect);
+        return hasOwnAspect && aspect < widestPhoto && std::abs(aspect - screenAspect) > tolerance;
     }
 
     void OnCalculateProjection(void* view, std::uint8_t axisConstraint, void* rectangle, void* data)
@@ -510,15 +528,16 @@ namespace Camera
         const Size screen{ rect.right - rect.left, rect.bottom - rect.top };
         if (!screen.IsValid())
             return hook.call<void>(view, axisConstraint, rectangle, data);
-        if (IsPhotoCamera(view))
+        if (Settings::ReloadWhenChanged() && Resolution::onChanged)
+            Resolution::onChanged();
+        if (IsPhotoCamera(view, screen.Aspect()))
             return hook.call<void>(view, axisConstraint, rectangle, data);
         Resolution::Remember(screen);
-        Settings::ReloadWhenChanged();
 
         auto& fov = Field<float>(view, layout.fov);
         auto& flags = Field<std::uint8_t>(view, layout.flags);
         const bool hasOwnAspect = (flags & layout.constrainAspectBit) != 0;
-        const float cameraAspect = hasOwnAspect ? Field<float>(view, layout.aspect) : originalAspect;
+        const float cameraAspect = hasOwnAspect ? (std::min)(Field<float>(view, layout.aspect), originalAspect) : originalAspect;
 
         const Temporary newFov(fov, AdjustedFov(fov, cameraAspect, screen.Aspect()));
         RememberCorner(fov, screen.Aspect());
@@ -596,6 +615,8 @@ namespace Backgrounds
 
         bool SpansWidth() const { return anchorMin.x == 0.0 && anchorMax.x == 1.0; }
         bool SpansHeight() const { return anchorMin.y == 0.0 && anchorMax.y == 1.0; }
+        bool IsPinnedToTop() const { return anchorMin.y == 0.0 && anchorMax.y == 0.0 && alignment.y == 0.0 && top == 0.0f; }
+        bool IsPinnedToBottom() const { return anchorMin.y == 1.0 && anchorMax.y == 1.0 && alignment.y == 1.0 && top == 0.0f; }
         bool HasWindowSizeAt(Vector position) const
         {
             return anchorMin == position && anchorMax == position && alignment == position && left == 0.0f && top == 0.0f &&
@@ -608,6 +629,7 @@ namespace Backgrounds
     constexpr std::size_t slotLayout = 0x38;
 
     SafetyHookInline hook;
+    void (*updateTransform)(void* widget) = nullptr;
 
     std::uint32_t NameOf(void* object)
     {
@@ -670,6 +692,13 @@ namespace Backgrounds
         return (layout.SpansWidth() && IsNearEdge(layout.left) && IsNearEdge(layout.right)) || FillsParent(layout);
     }
 
+    bool TakesSizeFromContent(void* slot)
+    {
+        constexpr std::size_t slotAutoSize = 0x78;
+        const auto& layout = Field<CanvasLayout>(slot, slotLayout);
+        return Field<bool>(slot, slotAutoSize) && !(layout.SpansWidth() && layout.SpansHeight());
+    }
+
     bool FillsWindow(void* widget)
     {
         static const std::uint32_t canvasSlot = Names::Make(L"CanvasPanelSlot");
@@ -680,30 +709,69 @@ namespace Backgrounds
             void* const slot = SlotOf(widget);
             if (NameOf(widget) == windowParent || (slot && NameOf(ParentOf(slot)) == windowParent))
                 return true;
-            if (slot && ClassNameOf(slot) == canvasSlot && !FillsParent(Field<CanvasLayout>(slot, slotLayout)))
+            const bool isOnCanvas = slot && ClassNameOf(slot) == canvasSlot;
+            if (isOnCanvas && (TakesSizeFromContent(slot) || !FillsParent(Field<CanvasLayout>(slot, slotLayout))))
                 return false;
             widget = slot ? ParentOf(slot) : OwnerOf(widget);
         }
         return false;
     }
 
+    bool IsInVideoWindow(void* widget)
+    {
+        static const std::uint32_t videoWindow = Names::Make(L"VideoWindow");
+        constexpr std::size_t objectClass = 0x10;
+        constexpr std::size_t classParent = 0x40;
+        void* const owner = OwnerOf(widget);
+        for (void* type = owner ? Field<void*>(owner, objectClass) : nullptr; type; type = Field<void*>(type, classParent))
+            if (NameOf(type) == videoWindow)
+                return true;
+        return false;
+    }
+
+    bool IsVideo(void* image)
+    {
+        static const std::uint32_t mediaTexture = Names::Make(L"MediaTexture");
+        constexpr std::size_t imageResource = 0x1A8;
+        void* const resource = Field<void*>(image, imageResource);
+        return resource && (ClassNameOf(resource) == mediaTexture || IsInVideoWindow(image));
+    }
+
     bool IsBackground(void* widget)
     {
         static const std::set<std::uint32_t> layers{ Names::Make(L"Image"), Names::Make(L"D9Image"),
                                                      Names::Make(L"BackgroundBlur") };
+        static const std::uint32_t blur = Names::Make(L"BackgroundBlur");
         static const std::uint32_t polaroid = Names::Make(L"TestPolaroid");
         static const std::uint32_t pictureWindow = Names::Make(L"BP_ImageWindow_C");
         if (!layers.contains(ClassNameOf(widget)) || NameOf(widget) == polaroid)
             return false;
-        return ClassNameOf(OwnerOf(widget)) != pictureWindow;
+        const bool isVideo = ClassNameOf(widget) != blur && IsVideo(widget);
+        return !isVideo && ClassNameOf(OwnerOf(widget)) != pictureWindow;
     }
 
-    CanvasLayout Widened(CanvasLayout layout)
+    Vector Margins()
     {
         const Size screen = Resolution::Screen();
         const double scale = (std::min)(screen.width / windowSize.x, screen.height / windowSize.y);
-        const auto sides = static_cast<float>((screen.width / scale - windowSize.x) / 2.0);
-        const auto ends = static_cast<float>((screen.height / scale - windowSize.y) / 2.0);
+        return { (screen.width / scale - windowSize.x) / 2.0, (screen.height / scale - windowSize.y) / 2.0 };
+    }
+
+    Vector HudMargins()
+    {
+        constexpr double tolerance = 1.05;
+        Vector margins = Margins();
+        const double widest = Settings::maxHudRatio;
+        const bool isTooWide = widest > 0.0 && Resolution::Screen().Aspect() > widest * tolerance;
+        if (isTooWide)
+            margins.x = (std::max)(0.0, (windowSize.y * widest - windowSize.x) / 2.0);
+        return margins;
+    }
+
+    CanvasLayout Widened(CanvasLayout layout, Vector margins)
+    {
+        const auto sides = static_cast<float>(margins.x);
+        const auto ends = static_cast<float>(margins.y);
         const bool isCentered = layout.HasWindowSizeAt(center);
         if (isCentered || layout.HasWindowSizeAt(topLeft))
         {
@@ -724,6 +792,11 @@ namespace Backgrounds
             widen(layout.top, ends);
             widen(layout.bottom, ends);
         }
+        else if (layout.IsPinnedToTop() || layout.IsPinnedToBottom())
+        {
+            layout.top = layout.IsPinnedToTop() ? -ends : ends;
+            layout.bottom += ends;
+        }
         return layout;
     }
 
@@ -736,6 +809,42 @@ namespace Backgrounds
         const auto end = static_cast<const std::uint8_t*>(region.BaseAddress) + region.RegionSize;
         const bool isBlocked = (region.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0;
         return !isBlocked && static_cast<const std::uint8_t*>(address) + checkedBytes <= end;
+    }
+
+    bool IsMarkerWindow(void* widget)
+    {
+        static const std::uint32_t markerWindow = Names::Make(L"BP_HotspotWindow_C");
+        return ClassNameOf(widget) == markerWindow;
+    }
+
+    void* FirstChildOf(void* panel)
+    {
+        constexpr std::size_t panelSlots = 0x168;
+        const auto slots = panel ? Field<void**>(panel, panelSlots) : nullptr;
+        const int count = panel ? Field<int>(panel, panelSlots + sizeof(void*)) : 0;
+        return slots && count > 0 && slots[0] ? ContentOf(slots[0]) : nullptr;
+    }
+
+    bool IsCornerWindow(void* widget)
+    {
+        static const std::set<std::uint32_t> windows{
+            Names::Make(L"BP_InventoryWindow_C"), Names::Make(L"BP_NotificationWindow_C"),
+            Names::Make(L"BP_TutorialWindow_C"), Names::Make(L"BP_SavingWindow_C")
+        };
+        return windows.contains(ClassNameOf(widget));
+    }
+
+    void KeepMarkersInPlace(void* window)
+    {
+        constexpr std::size_t windowTree = 0x268;
+        constexpr std::size_t treeRoot = 0x30;
+        constexpr std::size_t widgetTranslation = 0x90;
+        void* const tree = Field<void*>(window, windowTree);
+        void* const markers = FirstChildOf(tree ? Field<void*>(tree, treeRoot) : nullptr);
+        if (!markers)
+            return;
+        Field<Vector>(markers, widgetTranslation) = Margins();
+        updateTransform(markers);
     }
 
     struct SlotIdentity
@@ -759,17 +868,34 @@ namespace Backgrounds
     };
 
     std::map<void*, SlotIdentity> widenedSlots;
+    std::map<void*, SlotIdentity> newWindows;
 
     void OnSynchronizeSlot(void* slot)
     {
         auto& layout = Field<CanvasLayout>(slot, slotLayout);
         void* const widget = ContentOf(slot);
-        if (!widget || !IsFullWidth(layout) || !Resolution::Screen().IsValid() || !IsBackground(widget) ||
-            !FillsWindow(ParentOf(slot)))
+        const bool hasMarkers = updateTransform && IsMarkerWindow(widget);
+        const bool isCornerWindow = IsCornerWindow(widget);
+        const bool isWide = hasMarkers || isCornerWindow || (Settings::fillMenus && IsBackground(widget));
+        if ((hasMarkers || isCornerWindow) && !IsFullWidth(layout))
+            newWindows.insert_or_assign(slot, SlotIdentity::Of(slot));
+        if (!widget || !isWide || !IsFullWidth(layout) || !Resolution::Screen().IsValid() || !FillsWindow(ParentOf(slot)))
             return hook.call<void>(slot);
         widenedSlots.insert_or_assign(slot, SlotIdentity::Of(slot));
-        const Temporary widened(layout, Widened(layout));
+        const Temporary widened(layout, Widened(layout, isCornerWindow ? HudMargins() : Margins()));
         hook.call<void>(slot);
+        if (hasMarkers)
+            KeepMarkersInPlace(widget);
+    }
+
+    void WidenNewWindows()
+    {
+        if (newWindows.empty())
+            return;
+        const auto windows = std::exchange(newWindows, {});
+        for (const auto& [slot, identity] : windows)
+            if (identity.StillAt(slot))
+                OnSynchronizeSlot(slot);
     }
 
     void RefreshAll()
@@ -781,6 +907,16 @@ namespace Backgrounds
         SPDLOG_INFO("Menu backgrounds refreshed: {} of {}.", widenedSlots.size(), previous.size());
     }
 
+    void FindUpdateTransform()
+    {
+        const Game::Pattern storeTranslation{ 0x48, 0x8B, 0xCF, 0x0F, 0x11, 0x87, 0x90, 0, 0, 0, 0xE8 };
+        const auto matches = Game::FindInFirstSection(Game::code, storeTranslation);
+        SPDLOG_INFO("Widget position function: {} found.", matches.size());
+        if (matches.size() == 1)
+            updateTransform =
+                reinterpret_cast<void (*)(void*)>(Game::RipRelativeTarget(matches.front() + storeTranslation.size()));
+    }
+
     bool Install()
     {
         const Game::Pattern readLayout{ 0x0F, 0x10, 0x41, 0x38, 0x48, 0x8B, 0xD9, 0x33, 0xFF, 0x48, 0x8B,
@@ -789,9 +925,11 @@ namespace Backgrounds
         std::uint8_t* const function = matches.size() == 1 ? Game::FunctionStart(matches.front()) : nullptr;
         SPDLOG_INFO("Canvas slot function: {} found.", matches.size());
         Names::Find();
+        FindUpdateTransform();
         if (function && Names::construct)
             hook = safetyhook::create_inline(function, OnSynchronizeSlot, SafetyHookInline::StartDisabled);
         Resolution::onChanged = RefreshAll;
+        Resolution::onFrame = WidenNewWindows;
         return hook && hook.enable();
     }
 }
@@ -882,6 +1020,30 @@ namespace Objects
     }
 }
 
+namespace Lens
+{
+    SafetyHookMid hook;
+
+    void OnSetColorFringe(SafetyHookContext& context)
+    {
+        const float wideness = (std::max)(1.0f, Resolution::Screen().Aspect() / originalAspect);
+        context.xmm12.f32[0] *= Settings::colorFringe / wideness;
+    }
+
+    bool Install()
+    {
+        const Game::Pattern spreadColors{ 0x45, 0x0F, 0x28, 0xEC, 0x48, 0x8D, 0x8D, Game::any, Game::any, Game::any, Game::any,
+                                          0xF3, 0x44, 0x0F, 0x59, 0x2D, Game::any, Game::any, Game::any, Game::any,
+                                          0xF3, 0x44, 0x0F, 0x59, 0x25, Game::any, Game::any, Game::any, Game::any,
+                                          0xF3, 0x44, 0x0F, 0x59, 0xE9 };
+        const auto matches = Game::FindInFirstSection(Game::code, spreadColors);
+        SPDLOG_INFO("Color fringe: {} found.", matches.size());
+        if (matches.size() == 1)
+            hook = safetyhook::create_mid(matches.front(), OnSetColorFringe);
+        return static_cast<bool>(hook);
+    }
+}
+
 namespace Intro
 {
     SafetyHookInline hook;
@@ -922,8 +1084,10 @@ DWORD WINAPI Setup(void*)
         SPDLOG_ERROR("Character rating not found; people at the far sides may stand still.");
     if (!Objects::Install())
         SPDLOG_ERROR("Object selection not found; objects are chosen as on a 16:9 screen.");
-    if (Settings::fillMenus && !Backgrounds::Install())
-        SPDLOG_ERROR("Interface layout not found; menu backgrounds stay 16:9.");
+    if (!Lens::Install())
+        SPDLOG_ERROR("Color fringe not found; the sides of an ultrawide screen may look blurry.");
+    if (!Backgrounds::Install())
+        SPDLOG_ERROR("Interface layout not found; menu backgrounds and object markers stay 16:9.");
     SPDLOG_INFO("Setup took {} ms.", GetTickCount64() - start);
     Resolution::KeepCustomSize();
     return 0;

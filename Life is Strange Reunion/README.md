@@ -4,7 +4,7 @@
 
 ![Life is Strange: Reunion at 4:3, 16:10 and 48:9](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/Life%20is%20Strange%20Reunion/demo.jpg)
 
-The game fills the whole screen with no black bars, from 4:3 up to ultrawide and triple-monitor setups. Exploration, dialogue and cutscenes all show the full picture. Text and buttons stay in a centred 16:9 block, and Max's photos keep the framing of the original game.
+The game fills the whole screen with no black bars, from 4:3 up to ultrawide and triple-monitor setups. Exploration, dialogue and cutscenes all show the full picture. Menus and subtitles stay in a centred 16:9 block, the inventory and notices sit further out on wide screens, and Max's photos keep the framing of the original game.
 
 ## 1. Install
 
@@ -23,7 +23,9 @@ By default the mod uses your screen or the resolution set in the game. To run an
 ## 4. Settings (LiSReunion_ARFix.ini)
 
 - Multiplier: field of view (1.0 = default, 0.5 to 2.0). You can change it while the game runs.
+- ColorFringe: strength of the colour edges at the sides of the picture (1.0 = as on a 16:9 screen, 0 = off for the sharpest picture). You can change it while the game runs.
 - FillScreen: menu, pause and loading backgrounds cover the whole screen (default true).
+- MaxRatio: how far out the inventory, notices, tips and the saving icon sit on wide screens. 21:9 (default) keeps them easy to see on 32:9 and 48:9, 32:9 = further out, 16:9 = in the middle block, 0 = in the corners of any screen. You can change it while the game runs.
 - KeepActive: people at the far sides of an ultrawide screen keep moving (default true).
 - FixAim: the game picks the object nearest to the centre of your screen, as on a 16:9 screen (default true).
 - Skip: skips the startup logos (default true).
