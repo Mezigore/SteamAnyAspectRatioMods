@@ -1,11 +1,6 @@
-import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
-  ButtonItem,
-  ConfirmModal,
-  DialogButton,
-  Focusable,
   Navigation,
-  PanelSection,
   PanelSectionRow,
   showModal,
 } from "@decky/ui";
@@ -13,40 +8,30 @@ import { openFilePicker } from "@decky/api";
 import type { FileSelectionType } from "@decky/api";
 import { getCredits, importOfflinePack, clearLocalData, updateDependencies, DEFAULT_PICKER_DIRECTORY } from "../../services/callables";
 import { showErrorModal } from "../../services/modals";
-import { GuideView, guides, type Guide } from "./GuideView";
-import { ScrollText } from "./ScrollText";
+import { Button, ButtonRow, GroupBar, Heading, Info, Name, PageButton, Section, SmallButton, Status, SubPage } from "./ui";
+import { GameFilter } from "./GameFilter";
+import { ModCount, ModList, supportedGames } from "./SupportedGames";
+import { useRemembered } from "../../services/remembered";
+import { createStore } from "../../services/store";
 import { useManualRefresh } from "../../services/manualRefresh";
 import { CleanupModal } from "../modals/CleanupModal";
-import { APPLIED_BLUE, errorText, formatBytes, formatCatalogUpdate, NOTE_STYLE, SUMMARY_STYLE } from "../../services/formatters";
+import { errorText, formatBytes, formatCatalogUpdate } from "../../services/formatters";
 import type { CreditsInfo } from "../../services/types";
 import { t } from "../../i18n";
 
+const OWNER = "TLin-Y";
 const SUPPORTERS = ["Adrenadylan", "SanjiSasuke", "Mike", "woasnoafloaf", "G3dE0nn"];
+/** Found or fixed something in the plugin or a mod: merged pull requests and external/THANKS.md. */
+const CONTRIBUTORS = ["Khazar321", "Mezigore", "minh-dat"];
 
-type ActionState = { busy: boolean; status: string; completions: number };
+/** An action reports beside its button: the update button is above the authors, the file buttons are below them. */
+type ActionPlace = "update" | "files";
+// Outlives the tab: a running import must keep showing its progress when the tab is shown again.
+const actionStore = createStore({ busy: false, status: "", shownAt: "files" as ActionPlace, completions: 0 });
 
-// Lives outside the component: the tab unmounts when switching tabs or closing the menu,
-// but a running import must keep showing its progress when the tab is shown again.
-let actionState: ActionState = { busy: false, status: "", completions: 0 };
-const actionListeners = new Set<() => void>();
-
-const updateActionState = (patch: Partial<ActionState>) => {
-  actionState = { ...actionState, ...patch };
-  actionListeners.forEach((listener) => listener());
-};
-
-const subscribeActionState = (listener: () => void) => {
-  actionListeners.add(listener);
-  return () => {
-    actionListeners.delete(listener);
-  };
-};
-
-const getActionState = () => actionState;
+const updateAction = (patch: Partial<ReturnType<typeof actionStore.get>>) => actionStore.set({ ...actionStore.get(), ...patch });
 
 type Author = CreditsInfo["authors"][number];
-
-const APPLIED_STYLE = { color: APPLIED_BLUE, fontWeight: "bold" } as const;
 
 // "https://codeberg.org/Lyall" -> "Codeberg"
 const siteName = (url: string) => {
@@ -54,98 +39,74 @@ const siteName = (url: string) => {
   return site.charAt(0).toUpperCase() + site.slice(1);
 };
 
-const AppliedCount = ({ applied, total, compact = false }: { applied: number; total: number; compact?: boolean }) => {
-  const [before, after] = t("{applied} of {total} mods applied", { applied: "\u0000", total }).split("\u0000");
-  // The author row is narrow: numbers only there, the full sentence stays for screen readers and in the author's dialog.
-  if (compact) {
-    return (
-      <span aria-label={`${before}${applied}${after}`}>
-        {applied ? <strong>{applied}</strong> : applied}/{total}
-      </span>
-    );
-  }
-  return (
-    <span>
-      {before}{applied ? <strong>{applied}</strong> : applied}{after}
-    </span>
-  );
-};
+const Thanks = () => (
+  <Section title={t("Special thanks")}>
+    {[{ title: t("Supporters"), names: SUPPORTERS }, { title: t("Contributors"), names: CONTRIBUTORS }].map(({ title, names }) => (
+      <PanelSectionRow key={title}>
+        <Info>{title}</Info>
+        <Info level="text">{names.join(" · ")}</Info>
+      </PanelSectionRow>
+    ))}
+  </Section>
+);
 
-const showAuthorMods = (author: Author, applied: number) =>
-  showModal(
-    <ConfirmModal strTitle={author.name} strOKButtonText={t("Close")} bAlertDialog>
-      <div style={{ marginBottom: "8px" }}><AppliedCount applied={applied} total={author.mod_count} /></div>
-      <div className="aar-scroll-pane" style={{ maxHeight: "60vh", overflowY: "auto" }}><ScrollText>
-        {author.mods.map((mod, index) => (
-          <div
-            key={mod.id}
-            style={{
-              display: "flex", gap: "8px", padding: "4px 8px", borderRadius: "3px",
-              background: index % 2 ? "transparent" : "rgba(255,255,255,0.05)",
-              ...(mod.applied ? APPLIED_STYLE : { color: "#6b6b6b" }),
-            }}
-          >
-            <span style={{ minWidth: "2.5em", textAlign: "right", flexShrink: 0 }}>{index + 1}.</span>
-            <span>{mod.name}</span>
-          </div>
-        ))}
-      </ScrollText></div>
-    </ConfirmModal>,
+function AuthorPage({ author, offline, onBack }: { author: Author; offline: boolean; onBack: () => void }) {
+  const links = [...(author.url ? [{ label: siteName(author.url), url: author.url }] : []), ...author.support];
+  return (
+    <SubPage onBack={onBack}>
+      <Section>
+        <PanelSectionRow><Button onClick={onBack}>{t("Back")}</Button></PanelSectionRow>
+        <PanelSectionRow>
+          <Name title>{author.name}</Name>
+          {author.external && (
+            <Info>{t("These mods may not be redistributed, but they are free for anyone to download and use. Please visit the original page for more details.")}</Info>
+          )}
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonRow wrap>
+            {links.map((link) => (
+              <SmallButton key={link.url} disabled={offline} onClick={() => Navigation.NavigateToExternalWeb(link.url)}>{link.label}</SmallButton>
+            ))}
+          </ButtonRow>
+        </PanelSectionRow>
+      </Section>
+      {author.name === OWNER && <Thanks />}
+      <Section title={t("Mods")} count={<ModCount mods={author.mods} />}><ModList mods={supportedGames([author])} /></Section>
+    </SubPage>
   );
+}
 
 async function runAction<T extends { warning?: string | null; [key: string]: unknown }>(
+  shownAt: ActionPlace,
   title: string,
   action: () => Promise<T>,
   doneMessage: string | ((result: T) => string),
   onDone: () => void,
   pendingMessage = t("Working..."),
 ) {
-  if (actionState.busy) return;
-  updateActionState({ busy: true, status: pendingMessage });
+  if (actionStore.get().busy) return;
+  updateAction({ busy: true, status: pendingMessage, shownAt });
   try {
     const result = await action();
     const message = typeof doneMessage === "function" ? doneMessage(result) : doneMessage;
-    updateActionState({ status: result.warning ? `${message} ${result.warning}` : message });
+    updateAction({ status: result.warning ? `${message} ${result.warning}` : message });
     onDone();
   } catch (reason) {
-    updateActionState({ status: "" });
+    updateAction({ status: "" });
     showErrorModal(title, errorText(reason));
   } finally {
-    updateActionState({ busy: false, completions: actionState.completions + 1 });
+    updateAction({ busy: false, completions: actionStore.get().completions + 1 });
   }
-}
-
-const GUIDE_BUTTON_STYLE = { minWidth: 0, flex: 1, padding: "6px 8px" };
-
-function GuidePage({ guide, onOpen, onBack }: { guide: Guide; onOpen: (guide: Guide) => void; onBack: () => void }) {
-  const others = guides().filter((item) => item.id !== guide.id);
-  return (
-    <>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={onBack}>{t("Back")}</ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Focusable flow-children="row" style={{ display: "flex", gap: "8px", width: "100%" }}>
-          {others.map((item) => (
-            <DialogButton key={item.id} style={GUIDE_BUTTON_STYLE} onClick={() => onOpen(item)}>
-              {item.title}
-            </DialogButton>
-          ))}
-        </Focusable>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ScrollText><GuideView guide={guide} /></ScrollText>
-      </PanelSectionRow>
-    </>
-  );
 }
 
 export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
   const manualRefresh = useManualRefresh();
-  const [guide, setGuide] = useState<Guide | null>(null);
+  const [query, setQuery] = useRemembered("mods.filter", "");
+  const [listing, setListing] = useRemembered("mods.listing", false);
+  const [authorName, setAuthorName] = useRemembered<string | null>("mods.author", null);
   const [credits, setCredits] = useState<CreditsInfo | null>(null);
   const [error, setError] = useState("");
-  const { busy, status, completions } = useSyncExternalStore(subscribeActionState, getActionState);
+  const { busy, status, shownAt, completions } = actionStore.use();
 
   useEffect(() => {
     let cancelled = false;
@@ -180,6 +141,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
       return;
     }
     await runAction(
+      "files",
       t("Import failed"),
       () => importOfflinePack(picked.realpath || picked.path),
       t("Offline pack imported."),
@@ -191,6 +153,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
     showModal(
       <CleanupModal
         onConfirm={(choice) => runAction(
+          "files",
           t("Delete failed"),
           () => clearLocalData(choice.caches, choice.logs, choice.downloads),
           t("Selected local files deleted."),
@@ -199,129 +162,85 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
       />,
     );
 
-  if (guide) {
-    return (
-      <PanelSection title={t("Mods")}>
-        <GuidePage guide={guide} onOpen={setGuide} onBack={() => setGuide(null)} />
-      </PanelSection>
-    );
+  const author = credits?.authors.find(({ name }) => name === authorName);
+  if (credits && author) {
+    return <AuthorPage author={author} offline={credits.offline_mode} onBack={() => setAuthorName(null)} />;
   }
 
+  const all = credits ? supportedGames(credits.authors) : [];
+  const listed = credits && query.trim() ? supportedGames(credits.authors, query) : all;
   const pack = credits?.pack;
+  const statusFor = (place: ActionPlace) => <Status>{shownAt === place && status}</Status>;
   return (
-    <PanelSection title={t("Mods")}>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => setGuide(guides()[0])}>{t("How to use")}</ButtonItem>
-      </PanelSectionRow>
-      {manualRefresh && <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          disabled={busy || !credits || credits.offline_mode}
-          onClick={() => runAction(
-            t("Update failed"),
-            updateDependencies,
-            formatCatalogUpdate,
-            onDataChanged,
-            t("Checking the repository for updates..."),
-          )}
-        >
-          {t("Update catalog & mods")}
-        </ButtonItem>
-      </PanelSectionRow>}
-      {error && <PanelSectionRow>{error}</PanelSectionRow>}
-      {credits && (
-        <PanelSectionRow>
-          <div style={{ ...SUMMARY_STYLE, paddingTop: "8px" }}>
-            <div>{t("{mods} mod(s) by {authors} author(s)", { mods: credits.mod_count, authors: credits.authors.length })}</div>
-            {pack?.file_count
-              ? t("local files: {count}, {size}", { count: pack.file_count, size: formatBytes(pack.size_bytes) })
-              : t("no offline pack imported")}
-          </div>
-        </PanelSectionRow>
-      )}
-      {status && (
-        <PanelSectionRow>
-          <div role="status" style={{ fontSize: "12px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{status}</div>
-        </PanelSectionRow>
-      )}
-      {credits && (
-        <PanelSectionRow>
-          <div style={{ ...NOTE_STYLE, paddingTop: "8px" }}>
-            {t("Thank you to every author below. Your free, public fixes let us enjoy our games on the screens we love.")}
-          </div>
-        </PanelSectionRow>
-      )}
-      {credits?.authors.map((author, index, authors) => {
-        const links = [
-          ...(author.url ? [{ label: siteName(author.url), url: author.url }] : []),
-          ...author.support,
-        ];
-        const applied = author.mods.filter((mod) => mod.applied).length;
-        return (
-          <Fragment key={`${author.name}|${author.url}`}>
-          {author.external && !authors[index - 1]?.external && (
+    <>
+      <Section title={t("Mods")}>
+        {credits && (
+          <>
             <PanelSectionRow>
-              <div style={{ paddingTop: "16px" }}>
-                <div style={{ fontWeight: "bold" }}>{t("External Source (untested)")}</div>
-                <div style={NOTE_STYLE}>
-                  {t("These mods may not be redistributed, but they are free for anyone to download and use. Please visit the original page for more details.")}
-                </div>
-              </div>
+              <GroupBar name={t("All supported games")} count={<ModCount mods={all} />} open={listing} onToggle={() => setListing((latest) => !latest)} />
             </PanelSectionRow>
-          )}
+            {listing && (
+              <>
+                <PanelSectionRow><GameFilter name="mods filter" value={query} onChange={setQuery} /></PanelSectionRow>
+                {listed.length ? <ModList mods={listed} showAuthors />
+                  : <PanelSectionRow><Info role="status">{t("No games match \"{filter}\".", { filter: query.trim() })}</Info></PanelSectionRow>}
+              </>
+            )}
+          </>
+        )}
+        {manualRefresh && (
           <PanelSectionRow>
-            <div style={{ width: "100%", paddingTop: "16px" }}>
-              <DialogButton
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 8px",
-                  width: "100%", minWidth: 0, minHeight: "40px", padding: "8px 10px", whiteSpace: "normal", textAlign: "left",
-                }}
-                onClick={() => showAuthorMods(author, applied)}
-              >
-                <span style={{ fontSize: "15px", fontWeight: 600, overflowWrap: "anywhere" }}>{author.name}</span>
-                <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} compact /></span>
-              </DialogButton>
-              <Focusable flow-children="grid" style={{ display: "flex", gap: "8px", marginTop: "6px", flexWrap: "wrap" }}>
-                {links.map((link) => (
-                  <DialogButton
-                    key={link.url}
-                    style={{
-                      flex: "1 1 30%", minWidth: 0, minHeight: "34px", padding: "4px", fontSize: "14px",
-                      whiteSpace: "normal", overflowWrap: "anywhere",
-                    }}
-                    disabled={credits.offline_mode}
-                    onClick={() => Navigation.NavigateToExternalWeb(link.url)}
-                  >
-                    {link.label}
-                  </DialogButton>
-                ))}
-              </Focusable>
-              {author.name === "TLin-Y" && (
-                <div style={{ ...NOTE_STYLE, marginTop: "8px" }}>
-                  {t("Special thanks to supporters")}
-                  <div>{SUPPORTERS.join(" · ")}</div>
-                </div>
+            <Button
+              disabled={busy || !credits || credits.offline_mode}
+              onClick={() => runAction(
+                "update",
+                t("Update failed"),
+                updateDependencies,
+                formatCatalogUpdate,
+                onDataChanged,
+                t("Checking the repository for updates..."),
               )}
-            </div>
+            >
+              {t("Update catalog & mods")}
+            </Button>
           </PanelSectionRow>
-          </Fragment>
-        );
-      })}
-      {/* These actions belong after the authors. Don't briefly put them at the top while credits load. */}
-      {(credits || error) && (
-        <>
-          <PanelSectionRow>
-            <ButtonItem layout="below" disabled={busy} onClick={importRepositoryZip}>
-              {t("Import offline mods pack")}
-            </ButtonItem>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem layout="below" disabled={busy} onClick={confirmDeleteLocalData}>
-              {t("Delete all local files and caches")}
-            </ButtonItem>
-          </PanelSectionRow>
-        </>
+        )}
+        {statusFor("update")}
+        {error && <PanelSectionRow><Info role="alert" level="critical">{error}</Info></PanelSectionRow>}
+      </Section>
+      {credits && (
+        <Section title={t("Authors")}>
+          <PanelSectionRow><Info>{t("Thank you to every author. Your free, public fixes let us enjoy our games on the screens we love.")}</Info></PanelSectionRow>
+          {credits.authors.map((entry, index, authors) => (
+            <Fragment key={`${entry.name}|${entry.url}`}>
+              {entry.external && !authors[index - 1]?.external && (
+                <PanelSectionRow><Heading>{t("External Source (untested)")}</Heading></PanelSectionRow>
+              )}
+              <PanelSectionRow>
+                <PageButton name={entry.name} on={entry.mods.some((mod) => mod.applied)} onClick={() => setAuthorName(entry.name)}><ModCount mods={entry.mods} /></PageButton>
+              </PanelSectionRow>
+            </Fragment>
+          ))}
+        </Section>
       )}
-    </PanelSection>
+      {credits && <Thanks />}
+      {/* This belongs below the authors: wait for them instead of jumping down when they load. */}
+      {(credits || error) && (
+        <Section title={t("Local files")}>
+          <PanelSectionRow>
+            <Button disabled={busy} onClick={importRepositoryZip}>{t("Import offline mods pack")}</Button>
+          </PanelSectionRow>
+          <Status level="info">
+            {pack && (pack.file_count
+              ? t("local files: {count}, {size}", { count: pack.file_count, size: formatBytes(pack.size_bytes) })
+              : t("no offline pack imported"))}
+          </Status>
+          {statusFor("files")}
+          <PanelSectionRow>
+            <Button kind="danger" disabled={busy} onClick={confirmDeleteLocalData}>{t("Delete all local files and caches")}</Button>
+          </PanelSectionRow>
+        </Section>
+      )}
+    </>
   );
 }

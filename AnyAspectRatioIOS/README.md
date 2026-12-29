@@ -14,9 +14,9 @@ You need [SideStore](https://sidestore.io) and [LiveContainer](https://github.co
 
 1. Download `AnyAspectRatio-iOS-....ipa` from the [latest release](https://github.com/TLin-Y/SteamAnyAspectRatioMods/releases/latest).
 2. In LiveContainer, tap **+** and pick the file.
-3. Open **AnyAspectRatio**, press **Scan for supported games** and turn on **Apply** for a game.
+3. Open **AnyAspectRatio**, press **Scan for supported games** and turn on the switch next to a game.
 
-The app also sets the game's DLL setting in your game app. **Remove** takes the fix and that setting away again.
+The app also sets the game's DLL setting in your game app. Turning the switch off takes the fix and that setting away again.
 
 ## How the mods work
 
@@ -34,11 +34,11 @@ Adjust your game app's resolution and the in-game resolution so the mod works pr
 - **Resolution:** a fix uses the resolution your game app gives the game, in your screen's shape. If a game is set to another shape (16:9, say), its card shows a red note: pick a resolution under **This screen's shape** in your game app's settings for that game.
 - **Controllers:** if an SDL game such as Hades sees no controller, turn on **Settings → Fix controllers in SDL games**: it adds one line to your game app's settings for all games; turn it off to remove it.
 - Fixes are made for the Steam version of each game. A game update may need a new fix. Whether a game runs at all depends on your game app.
-- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, press **Remove** and tell me which game.
+- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, turn its switch off and tell me which game.
 - Anti-cheat or online games: use fixes at your own risk.
 - This app has zero tracking or upload code, whether offline mode is on or off.
 - **Settings → Offline mode** blocks all internet use. Import the offline mods pack from the release page first.
-- Deleting the app keeps applied fixes. Press **Remove** on each game first if you want them gone.
+- Deleting the app keeps applied fixes. Turn off the switch of each game first if you want them gone.
 
 ## License
 

@@ -5,7 +5,7 @@ const test = require("node:test");
 const ts = require("typescript");
 const i18n = require("./i18n_stub.cjs");
 
-function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: [], skipped: [], failures: [] }, sourceChanged = false) {
+function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: [], skipped: [], failures: [] }, sourceChanged = false, api_changes = {}) {
   const states = [];
   let stateIndex = 0;
   let initialEffect;
@@ -64,6 +64,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
       if (!updateResult.failures.length) settings.ini_resolution_update_pending = false;
       return { ...updateResult, resolution_update_pending: settings.ini_resolution_update_pending };
     },
+    ...api_changes,
   };
   const hooks = {
     useState(initial) {
@@ -88,7 +89,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "@decky/ui": {
       ...Object.fromEntries(
-        ["ButtonItem", "ConfirmModal", "DialogButton", "DropdownItem", "Focusable", "PanelSection", "PanelSectionRow", "ToggleField"]
+        ["ConfirmModal", "DropdownItem", "PanelSection", "PanelSectionRow", "ToggleField"]
           .map((name) => [name, name]),
       ),
       showModal: (modal) => modals.push(modal),
@@ -101,8 +102,11 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
       errorText: (error) => (error instanceof Error ? error.message : String(error)),
     },
     "./PluginUpdateSection": { PluginUpdateSection: "PluginUpdateSection" },
+    "./GuidePage": { GuidePage: "GuidePage" },
     "./EditableValue": { EditableValue: "EditableValue" },
     "./ScrollText": { ScrollText: "ScrollText" },
+    "./LogText": { LogText: "LogText" },
+    "./ui": new Proxy({}, { get: (_, name) => name }),
     "./GameFoldersSection": { GameFoldersSection: "GameFoldersSection" },
     "./ExcludedGamesSection": { ExcludedGamesSection: "ExcludedGamesSection" },
     "../../services/platform": { DESKTOP_ACTIONS: null },
@@ -139,7 +143,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
     if (predicate(root)) return root;
     return find(root.props?.children, predicate);
   };
-  const section = (tree, title) => find(tree, (item) => item.type === "PanelSection" && item.props.title === title);
+  const section = (tree, title) => find(tree, (item) => item.type === "Section" && item.props.title === title);
   const field = (tree, title, label) => find(section(tree, title), (item) =>
     item.type === "EditableValue" && item.props.label === label,
   );
@@ -155,10 +159,10 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
     return node && typeof node === "object" ? text(node.props?.children) : "";
   };
   const button = (tree, title, label) => find(section(tree, title), (item) =>
-    item.type === "ButtonItem" && text(item.props.children).replace(/ \*$/, "") === label,
+    item.type === "Button" && text(item.props.children).replace(/ \*$/, "") === label,
   );
   const moreToggle = () => find(render(), (item) =>
-    item.type === "ButtonItem" && /more settings/i.test(text(item.props.children)),
+    item.type === "Button" && /more settings/i.test(text(item.props.children)),
   );
   return {
     calls, errors, settings, render, field, commit, button, modals, find, text, moreToggle,
@@ -179,7 +183,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
 const RES = "Default mod INI resolution";
 const WIDTH = "Width (pixels)";
 const pending = (h, tree) => h.find(tree, (item) =>
-  item.props?.role === "status" && h.text(item).startsWith("Saved resolution has not"),
+  item.type === "Status" && h.text(item).startsWith("Saved resolution has not"),
 );
 
 test("resolution values wait for backend settings before showing defaults", async () => {
@@ -199,14 +203,14 @@ test("a committed dimension is saved at once and highlights update current", asy
   assert.deepEqual(h.calls[0].slice(4), ["1920", "800"]);
   let tree = h.render();
   assert.equal(h.field(tree, RES, WIDTH).props.value, "1920");
-  assert.ok(h.find(tree, (item) => item.props?.role === "status" && h.text(item) === "Resolution saved."));
-  assert.equal(h.text(h.button(tree, RES, "Update current")), "Update current *");
+  assert.ok(h.find(tree, (item) => item.type === "Status" && h.text(item) === "Resolution saved."));
+  assert.equal(h.button(tree, RES, "Update current").props.kind, "main");
   assert.ok(pending(h, tree));
   h.button(tree, RES, "Update current").props.onClick();
   assert.match(h.modals[0].props.strDescription, /1920 x 800/);
   await h.modals[0].props.onOK();
   tree = h.render();
-  assert.equal(h.text(h.button(tree, RES, "Update current")), "Update current");
+  assert.equal(h.button(tree, RES, "Update current").props.kind, undefined);
   assert.equal(pending(h, tree), undefined);
   assert.deepEqual(h.errors, []);
 });
@@ -217,14 +221,33 @@ test("failed batch update keeps the saved resolution reminder", async () => {
   await h.commit(RES, WIDTH, "1920");
   h.button(h.render(), RES, "Update current").props.onClick();
   await h.modals[0].props.onOK();
-  assert.equal(h.text(h.button(h.render(), RES, "Update current")), "Update current *");
+  assert.equal(h.button(h.render(), RES, "Update current").props.kind, "main");
+});
+
+const statuses = (h) => {
+  const found = [];
+  h.find(h.render(), (item) => { if (item.type === "Status") found.push(h.text(item)); });
+  return found.filter(Boolean);
+};
+
+test("settings that cannot be read say so without opening More settings", async () => {
+  const h = createSettingsHarness(undefined, false, { getPluginSettings: async () => { throw new Error("disk full"); } });
+  await h.initialize();
+  assert.deepEqual(statuses(h), ["Could not load settings: disk full"]);
+});
+
+test("what offline mode did stands below its switch", async () => {
+  const h = createSettingsHarness(undefined, false, { setOfflineMode: async () => ({ offline_mode: false, warning: "Could not refresh the online catalog" }) });
+  await h.initialize();
+  await h.find(h.render(), (item) => item.type === "ToggleField").props.onChange(false);
+  assert.deepEqual(statuses(h), ["Offline mode is off. Could not refresh the online catalog"]);
 });
 
 test("saved reminder appears after reopening settings", async () => {
   const h = createSettingsHarness();
   h.settings.ini_resolution_update_pending = true;
   await h.initialize();
-  assert.equal(h.text(h.button(h.render(), RES, "Update current")), "Update current *");
+  assert.equal(h.button(h.render(), RES, "Update current").props.kind, "main");
 });
 
 test("a rejected dimension shows the error and keeps the saved value", async () => {
@@ -235,7 +258,7 @@ test("a rejected dimension shows the error and keeps the saved value", async () 
   assert.equal(h.settings.ini_resolution_width, 1280);
   const tree = h.render();
   assert.equal(h.field(tree, RES, WIDTH).props.value, "1280");
-  assert.ok(h.find(tree, (item) => item.props?.role === "status" && h.text(item) === "Could not save the resolution."));
+  assert.ok(h.find(tree, (item) => item.type === "Status" && h.text(item) === "Could not save the resolution."));
 });
 
 test("other settings save with the saved resolution", async () => {
@@ -288,11 +311,12 @@ test("source, archive folder and reset stay hidden until More settings is opened
   const h = createSettingsHarness();
   await h.initialize();
   const sections = (tree) => ["Mod source (GitHub)", "Local mod archives", "Settings"]
-    .map((title) => !!h.find(tree, (item) => item.type === "PanelSection" && item.props.title === title));
+    .map((title) => !!h.find(tree, (item) => item.type === "Section" && item.props.title === title));
   assert.deepEqual(sections(h.render()), [false, false, false]);
   assert.equal(h.text(h.moreToggle().props.children), "More settings");
   h.showMore();
   assert.deepEqual(sections(h.render()), [true, true, true]);
   assert.equal(h.text(h.moreToggle().props.children), "Hide more settings");
-  assert.ok(h.find(h.render(), (item) => item.type === "ToggleField" && item.props.label === "Show manual scan and update buttons"));
+  assert.ok(h.find(h.render(), (item) => item.type === "Section" && item.props.title === "Troubleshooting"), "the log is for advanced users");
+  assert.ok(h.find(h.render(), (item) => item.type === "ToggleField" && h.text(item.props.label) === "Show manual scan and update buttons"));
 });

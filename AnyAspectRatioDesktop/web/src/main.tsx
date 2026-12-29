@@ -9,8 +9,8 @@ const { titleView, content } = plugin();
 // The user guide lives in this README only; the logo opens it in the browser.
 const GUIDE_URL = "https://github.com/TLin-Y/SteamAnyAspectRatioMods/blob/main/AnyAspectRatioDesktop/README.md";
 
-// Links (mostly in mod ReadMes) must not load into the app's only window: web pages open in the browser,
-// anything else (a ReadMe's relative link) does nothing.
+// Links (mostly in mod Readmes) must not load into the app's only window: web pages open in the browser,
+// anything else (a Readme's relative link) does nothing.
 document.addEventListener("click", (event) => {
   const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
   if (!link) return;

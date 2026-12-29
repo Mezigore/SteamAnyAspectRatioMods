@@ -14,12 +14,14 @@ export type { DesktopActions, ResolutionChoice };
 // A real keyboard types straight into fields.
 export const INLINE_TEXT_INPUT = true;
 
+export const ON_WINDOWS = navigator.userAgent.includes("Windows");
+
 export const DESKTOP_ACTIONS: DesktopActions = {
   openFolder: (game) => {
     if (!game.game_path) return;
     openFolder(game.game_path).catch((error) => showErrorModal(t("Could not open the folder"), errorText(error)));
   },
-  showArgs: navigator.userAgent.includes("Windows") ? undefined : (game) => {
+  showArgs: ON_WINDOWS ? undefined : (game) => {
     showModal(createElement(ArgsModal, { game }));
   },
   resolutionChoices: async () => {

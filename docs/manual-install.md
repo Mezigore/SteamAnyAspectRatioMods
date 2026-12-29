@@ -21,7 +21,7 @@ The game's folder is where the game is installed on your computer.
 
 A folder window opens. You should see the game's `.exe` file in it (for example `MonsterHunterRise.exe`).
 
-> Some games keep their `.exe` in a subfolder. The mod's ReadMe (inside the zip) says where the files go.
+> Some games keep their `.exe` in a subfolder. The mod's Readme (inside the zip) says where the files go.
 
 ## 3. Copy the mod files into the game folder
 
@@ -39,13 +39,13 @@ On **Steam Deck, SteamOS and Linux**, Steam runs Windows games through Proton, a
 
 1. In Steam, right-click the game and choose **Properties**.
 2. Under **General**, find **Launch Options**.
-3. Paste the line from the mod's ReadMe. For most mods it is:
+3. Paste the line from the mod's Readme. For most mods it is:
 
    ```
    WINEDLLOVERRIDES="dinput8=n,b" %command%
    ```
 
-   Copy it exactly as the ReadMe shows it. Some mods use another name instead of `dinput8` (for example `winmm` or `dxgi`).
+   Copy it exactly as the Readme shows it. Some mods use another name instead of `dinput8` (for example `winmm` or `dxgi`).
 
 4. Close the window. Steam saves it by itself.
 

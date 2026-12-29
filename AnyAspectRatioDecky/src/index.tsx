@@ -2,9 +2,11 @@ import {
   staticClasses,
   DialogButton,
   Focusable,
+  GamepadButton,
   PanelSection,
   PanelSectionRow,
 } from "@decky/ui";
+import type { GamepadEvent } from "@decky/ui";
 import { definePlugin } from "@decky/api";
 import { useState, useEffect, useRef } from "react";
 
@@ -13,6 +15,8 @@ import { onLanguageChange, setLanguage, t } from "./i18n";
 import { useRemembered } from "./services/remembered";
 import { manualRefreshShown } from "./services/manualRefresh";
 import { modFilesChanging } from "./services/modToggle";
+import { scrollPage, takeFocus } from "./services/focus";
+import { ButtonRow, forgetOpened, Info, UiStyle } from "./components/views/ui";
 import GamesTab from "./components/views/GamesTab";
 import { SettingsTab } from "./components/views/SettingsTab";
 import { ModsTab } from "./components/views/ModsTab";
@@ -21,6 +25,8 @@ type TabId = "games" | "mods" | "settings";
 
 // Opening the panel or the Games tab fetches the newest catalog and rescans, at most this often.
 const AUTO_CHECK_INTERVAL_MS = 10_000;
+const FIRST_SCROLL_PAUSE_MS = 450;
+const NEXT_SCROLL_PAUSE_MS = 250;
 let lastAutoCheck = -AUTO_CHECK_INTERVAL_MS;
 
 function Content() {
@@ -80,28 +86,47 @@ function Content() {
     { id: "mods", label: t("Mods") },
     { id: "settings", label: t("Settings") },
   ];
+  const tabButtons = useRef<(HTMLElement | null)[]>([]);
+  const openTab = (id: TabId) => {
+    setTab(id);
+    forgetOpened();
+    if (id === "games") setCheckRequest((request) => request + 1);
+  };
+  const switchTab = (step: 1 | -1) => {
+    const next = (tabs.findIndex(({ id }) => id === tab) + step + tabs.length) % tabs.length;
+    openTab(tabs[next].id);
+    // The control that had the focus may be gone with its tab, and B would then close the whole plugin.
+    takeFocus(tabButtons.current[next]);
+  };
+  const page = useRef<HTMLDivElement>(null);
+  const heldScroll = useRef(0);
+  const stopScrolling = () => window.clearTimeout(heldScroll.current);
+  useEffect(() => stopScrolling, []);
+  const scrollWhileHeld = (direction: 1 | -1, pause = FIRST_SCROLL_PAUSE_MS) => {
+    stopScrolling();
+    if (!scrollPage(page.current, direction)) return;
+    heldScroll.current = window.setTimeout(() => scrollWhileHeld(direction, NEXT_SCROLL_PAUSE_MS), pause);
+  };
+  const onButtonDown = ({ detail: { button, is_repeat } }: GamepadEvent) => {
+    if (is_repeat) return;
+    if (button === GamepadButton.BUMPER_LEFT) switchTab(-1);
+    else if (button === GamepadButton.BUMPER_RIGHT) switchTab(1);
+    else if (button === GamepadButton.TRIGGER_LEFT) scrollWhileHeld(-1);
+    else if (button === GamepadButton.TRIGGER_RIGHT) scrollWhileHeld(1);
+  };
 
   return (
-    <>
+    <Focusable ref={page} className="aar-page" onGamepadBlur={stopScrolling} onButtonDown={onButtonDown} onButtonUp={stopScrolling}>
       <PanelSection>
         <PanelSectionRow>
           {/* Steam's navigation only reaches its own components, not plain HTML buttons. */}
-          <Focusable
-            flow-children="row"
-            style={{
-              display: "flex",
-              gap: "8px",
-              width: "100%",
-            }}
-          >
-            {tabs.map((t) => (
+          <ButtonRow gap="8px">
+            {tabs.map((t, index) => (
               <DialogButton
                 key={t.id}
+                ref={(button: HTMLElement | null) => { tabButtons.current[index] = button; }}
                 aria-pressed={tab === t.id}
-                onClick={() => {
-                  setTab(t.id);
-                  if (t.id === "games") setCheckRequest((request) => request + 1);
-                }}
+                onClick={() => openTab(t.id)}
                 style={{
                   flex: "1 1 auto",
                   width: "auto",
@@ -117,13 +142,13 @@ function Content() {
                 {t.label}
               </DialogButton>
             ))}
-          </Focusable>
+          </ButtonRow>
         </PanelSectionRow>
         {offlineMode && (
           <PanelSectionRow>
-            <div role="status" style={{ fontSize: "0.85em", opacity: 0.85 }}>
+            <Info role="status">
               🛡️ {t("Offline mode: no internet connections")}
-            </div>
+            </Info>
           </PanelSectionRow>
         )}
       </PanelSection>
@@ -132,10 +157,7 @@ function Content() {
         style={{ display: tab === "games" ? "block" : "none" }}
         {...{ childFocusDisabled: tab !== "games" }}
       >
-        <GamesTab
-          dataRevision={dataRevision} hiddenRevision={hiddenRevision} scanRequest={scanRequest}
-          offlineMode={offlineMode} checkingCatalog={checkingCatalog}
-        />
+        <GamesTab hiddenRevision={hiddenRevision} scanRequest={scanRequest} checkingCatalog={checkingCatalog} />
       </Focusable>
       {tab === "mods" && (
         <ModsTab onDataChanged={onDataChanged} />
@@ -143,7 +165,9 @@ function Content() {
       {tab === "settings" && (
         <SettingsTab onDataChanged={onDataChanged} onHiddenChanged={() => setHiddenRevision((revision) => revision + 1)} />
       )}
-    </>
+      {/* Last: the desktop app's stylesheet finds the tab bar as the first child. */}
+      <UiStyle />
+    </Focusable>
   );
 }
 

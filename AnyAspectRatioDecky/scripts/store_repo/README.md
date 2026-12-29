@@ -30,9 +30,9 @@ Each fix is made and tested by hand for one game, mostly for handhelds such as S
 ## Good to know
 
 - Fixes are made for the Steam version of each game. A game update may need a new fix.
-- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, press **Remove** and tell me which game.
+- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, turn its switch off and tell me which game.
 - Anti-cheat or online games: use fixes at your own risk.
-- Uninstalling the plugin keeps applied fixes. Press **Remove** on each game first if you want them gone.
+- Uninstalling the plugin keeps applied fixes. Turn off the switch of each game first if you want them gone.
 
 ## Privacy and network access
 

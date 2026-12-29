@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { PanelSection, PanelSectionRow, ToggleField } from "./decky-ui";
+import { PanelSectionRow, ToggleField } from "./decky-ui";
+import { Label, Section } from "../../../AnyAspectRatioDecky/src/components/views/ui";
 import { bcdControllerFix, type ControllerFix } from "./decky-api";
 import { showErrorModal } from "../../../AnyAspectRatioDecky/src/services/modals";
 import { errorText } from "../../../AnyAspectRatioDecky/src/services/formatters";
@@ -23,16 +24,18 @@ export function IosSettings() {
       .finally(() => setBusy(false));
   };
   return (
-    <PanelSection title={state.apps?.join(" / ") || "Madeira"}>
+    <Section
+      title={state.apps?.join(" / ") || "Madeira"}
+      help={t("For games such as Hades that see no controller in {app}. Adds one line to {app}'s settings for all games; turn it off to remove it.", { app: state.apps?.[0] ?? "Madeira" })}
+    >
       <PanelSectionRow>
         <ToggleField
-          label={t("Fix controllers in SDL games")}
-          description={t("For games such as Hades that see no controller in {app}. Adds one line to {app}'s settings for all games; turn it off to remove it.", { app: state.apps?.[0] ?? "Madeira" })}
+          label={<Label>{t("Fix controllers in SDL games")}</Label>}
           checked={state.enabled}
           disabled={busy}
           onChange={change}
         />
       </PanelSectionRow>
-    </PanelSection>
+    </Section>
   );
 }

@@ -6,7 +6,7 @@ This app finds your supported games and applies their aspect-ratio fixes. It is 
 
 | Apply a fix per game                              | Edit its settings                                          |
 | ------------------------------------------------- | ---------------------------------------------------------- |
-| ![Games tab](../resources/desktop-games.jpg)      | ![Editing a fix's INI](../resources/desktop-edit-ini.jpg) |
+| ![Games tab](../resources/desktop-games.jpg?v=260)      | ![Editing a fix's INI](../resources/desktop-edit-ini.jpg?v=260) |
 
 ## Install
 
@@ -21,9 +21,9 @@ Download the file for your system from the [latest release](https://github.com/T
 
 The warnings on Windows and macOS appear because the app is not signed with a paid certificate; the app itself does not change your system settings.
 
-Your supported games show up by themselves; turn on **Apply** for a game.
+Your supported games show up by themselves; turn on the switch next to a game.
 
-- **macOS:** works with macOS Steam running games through NotProton (Properties > Compatibility > pick a CrossOver version) and with Windows Steam in a CrossOver, CrossOver Preview or Whisky bottle. CrossOver and NotProton load the mod without any extra setting; for Whisky bottles the app sets the Wine DLL override on Apply. Games with a native macOS version (such as Celeste) need the launch option the app shows.
+- **macOS:** works with macOS Steam running games through NotProton (Properties > Compatibility > pick a CrossOver version) and with Windows Steam in a CrossOver, CrossOver Preview or Whisky bottle. CrossOver and NotProton load the mod without any extra setting; for Whisky bottles the app sets the Wine DLL override when you turn a mod on. Games with a native macOS version (such as Celeste) need the launch option the app shows.
 - **Linux:** start each game once in Steam first, so Proton sets it up; the app then needs nothing more. Games with a native Linux version (such as Celeste) show a launch option to paste into the game's Steam properties.
 - **Games outside Steam:** add their folder under **Settings → Game folders**.
 
@@ -43,11 +43,12 @@ Adjust your system resolution and in-game resolution so the mod works properly:
 ## Good to know
 
 - Fixes are made for the Steam version of each game. A game update may need a new fix.
-- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, press **Remove** and tell me which game.
+- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, turn its switch off and tell me which game.
 - Anti-cheat or online games: use fixes at your own risk.
 - This app has zero tracking or upload code, whether offline mode is on or off.
 - **Settings → Offline mode** blocks all internet use. Import the offline mods pack from the release page first.
-- Deleting the app keeps applied fixes. Press **Remove** on each game first if you want them gone.
+- Deleting the app keeps applied fixes. Turn off the switch of each game first if you want them gone.
+- [Every setting explained](../docs/advanced-settings.md)
 
 ## License
 

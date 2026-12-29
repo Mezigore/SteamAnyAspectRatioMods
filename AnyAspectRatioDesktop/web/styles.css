@@ -1,11 +1,14 @@
+/* Steam's own look for the components in src/decky-ui.tsx, and the window around them. How the plugin's views look
+   is set in one place for Steam and for this app: AnyAspectRatioDecky/src/components/views/ui.tsx. */
 :root {
   color-scheme: dark;
   --bg: #0e141b;
-  --panel: #1a2330;
-  --panel-raised: #23303f;
-  --border: rgba(255, 255, 255, 0.14);
-  --text: #e6ebf0;
-  --muted: #9aa7b4;
+  --panel: #1c2229;
+  --control: rgba(255, 255, 255, 0.15);
+  --control-hover: rgba(255, 255, 255, 0.27);
+  --border: rgba(255, 255, 255, 0.2);
+  --text: #dcdedf;
+  --muted: #8b929a;
   --accent: #1a9fff;
   --accent-text: #ffffff;
   --header-height: 52px;
@@ -42,96 +45,33 @@ html, body {
 
 .aar-content { max-width: 1180px; margin: 0 auto; padding: 0 16px 32px; }
 
-.aar-section {
-  margin: 12px 0;
-  padding: 10px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
+/* Steam's panel: one column with side margins, which the boxes in it reach into. */
+.aar-panel { max-width: 760px; margin: 0 auto 24px; padding: 0 14px; }
 
-/* Tab bar (index.tsx styles it inline for the Deck): a segmented control pinned under the header. */
-.aar-content > .aar-section:first-child {
+/* The tab bar stays under the header. */
+.aar-page > .aar-panel:first-child {
   position: sticky;
   top: var(--header-height);
   z-index: 5;
-  margin: 0 -16px;
-  padding: 10px 16px;
+  margin-bottom: 12px;
+  padding-top: 12px;
+  padding-bottom: 8px;
   background: var(--bg);
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
 }
-.aar-content > .aar-section:first-child .aar-row > div:has(> button) {
-  max-width: 480px;
-  margin: 0 auto;
-  padding: 3px;
-  gap: 3px !important;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.aar-content > .aar-section:first-child button {
-  padding: 6px 12px !important;
-  color: var(--muted) !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 6px !important;
-  box-shadow: none !important;
-  font: inherit !important;
-  font-weight: 600 !important;
-}
-.aar-content > .aar-section:first-child button:hover { color: var(--text) !important; }
-.aar-content > .aar-section:first-child button[aria-pressed="true"] {
-  color: var(--accent-text) !important;
-  background: var(--accent) !important;
-}
-.aar-content > .aar-section:first-child [role="status"] { text-align: center; margin-top: 6px; }
 
-/* A section holding other sections (the game list, the advanced settings) lays them out as a grid of cards. */
-.aar-section:has(> .aar-section) {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-  gap: 12px;
-  align-items: start;
-  padding: 0;
-  background: transparent;
-  border: 0;
-}
-.aar-section:has(> .aar-section) > :not(.aar-section),
-.aar-section:has(> .aar-section) > .aar-section:not(:has(.aar-toggle, .aar-button)) {
-  grid-column: 1 / -1;
-}
-.aar-section:has(> .aar-section) > .aar-section { margin: 0; height: 100%; }
-
-/* Single-column panels (Mods, Settings, game details) read best at about the Deck panel's proportions. */
-.aar-content > .aar-section:not(:first-child):not(:has(> .aar-section)),
-.aar-content > div > .aar-section:not(:has(> .aar-section)) {
-  max-width: 760px;
-  margin-left: auto;
-  margin-right: auto;
-}
-.aar-content > .aar-section:has(> .aar-section) > :not(.aar-section) {
-  max-width: 760px;
-  width: 100%;
-  justify-self: center;
-}
+/* The game groups use the whole window: their cards stand side by side, 8px apart (each reaches 10px out of its column). */
+.aar-panel:has(> .aar-group) { max-width: none; }
+.aar-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); column-gap: 28px; }
+.aar-group > :not(.aar-section) { grid-column: 1 / -1; }
 
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: #2f3c4b; border: 3px solid var(--bg); border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: #3e4e61; }
 
-.aar-section-title {
-  margin: 2px 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+.aar-section-title { margin: 2px 0 8px; font-size: 13px; text-transform: uppercase; }
 
-.aar-row { padding: 4px 0; overflow-wrap: anywhere; }
+.aar-row { overflow-wrap: anywhere; }
 
 .aar-field { display: flex; flex-direction: column; gap: 4px; }
 .aar-field-label { font-weight: 600; }
@@ -141,17 +81,17 @@ html, body {
   min-height: 32px;
   padding: 6px 14px;
   color: var(--text);
-  background: var(--panel-raised);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  background: var(--control);
+  border: 0;
+  border-radius: 2px;
   font: inherit;
   cursor: pointer;
 }
-.aar-button:hover:not(:disabled) { background: #2d3d50; }
+.aar-button:hover:not(:disabled) { background: var(--control-hover); }
 .aar-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .aar-button:disabled { opacity: 0.45; cursor: default; }
 .aar-button-wide { width: 100%; }
-.aar-button-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.aar-button-primary { background: var(--accent); color: var(--accent-text); }
 .aar-button-primary:hover:not(:disabled) { background: #3aaeff; }
 
 .aar-toggle, .aar-checkbox {
@@ -170,7 +110,7 @@ html, body {
   flex: 0 0 auto;
   width: 42px;
   height: 22px;
-  background: #3b4756;
+  background: var(--control-hover);
   border-radius: 11px;
   transition: background 0.15s;
 }
@@ -193,19 +133,21 @@ html, body {
 
 .aar-input {
   width: 100%;
-  padding: 6px 10px;
+  min-height: 34px;
+  padding: 4px 10px;
   color: var(--text);
-  background: var(--bg);
+  background: var(--control);
   border: 1px solid var(--border);
   border-radius: 4px;
   font: inherit;
 }
+.aar-input option { background: var(--panel); }
 .aar-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .aar-filter .aar-input {
   padding-left: 34px;
-  background: rgba(0, 0, 0, 0.35) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='10.5' y1='10.5' x2='15' y2='15' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 11px center;
+  background: var(--control) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='5' fill='none' stroke='%238b929a' stroke-width='2'/%3E%3Cline x1='10.5' y1='10.5' x2='15' y2='15' stroke='%238b929a' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 11px center;
 }
-.aar-filter .aar-input::placeholder { color: var(--text); opacity: 1; }
+.aar-filter .aar-input::placeholder { color: var(--muted); opacity: 1; }
 
 .aar-backdrop {
   position: fixed;
@@ -255,14 +197,14 @@ html, body {
 .aar-status > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .aar-status > span + span::before { content: "·"; margin-right: 14px; opacity: 0.6; }
 
-.aar-dropdown { position: relative; overflow: visible !important; cursor: default; outline: none; }
-.aar-dropdown::before { display: inline-block; }
-.aar-dropdown-label { text-decoration: underline dotted; }
-.aar-dropdown:focus-visible .aar-dropdown-label { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.aar-menu { position: relative; overflow: visible !important; cursor: default; outline: none; }
+.aar-menu::before { display: inline-block; }
+.aar-menu-label { text-decoration: underline dotted; }
+.aar-menu:focus-visible .aar-menu-label { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 /* The menu starts right under the label (its padding bridges the gap), so the pointer can move into it. */
-.aar-dropdown-menu { display: none; position: absolute; top: 100%; right: 0; z-index: 50; padding-top: 8px; }
-.aar-dropdown:hover .aar-dropdown-menu, .aar-dropdown:focus-within .aar-dropdown-menu { display: block; }
-.aar-dropdown-panel {
+.aar-menu-popup { display: none; position: absolute; top: 100%; right: 0; z-index: 50; padding-top: 8px; }
+.aar-menu:hover .aar-menu-popup, .aar-menu:focus-within .aar-menu-popup { display: block; }
+.aar-menu-panel {
   display: grid;
   gap: 10px;
   width: max-content;
@@ -271,7 +213,7 @@ html, body {
   max-height: 70vh;
   overflow-y: auto;
   padding: 10px 12px;
-  background: var(--panel-raised);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -304,13 +246,8 @@ html, body {
 .aar-disk-bar > span { display: block; height: 100%; background: var(--accent); }
 .aar-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-/* ReadMe and log views: the text uses the window. */
-.aar-content > div > .aar-section:has(.aar-scroll-pane) { max-width: 1000px; }
+/* ReadMe and log views. */
 .aar-scroll-pane { -webkit-user-select: text; user-select: text; cursor: auto; }
-.aar-readme { line-height: 1.6; }
-.aar-readme h1 { font-size: 26px; margin: 18px 0 10px; }
-.aar-readme h2 { font-size: 20px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-.aar-readme h3 { font-size: 16px; margin: 18px 0 6px; }
 .aar-readme a { color: var(--accent); }
 .aar-readme img { max-width: 100%; border-radius: 6px; }
 .aar-readme code { padding: 1px 5px; background: var(--bg); border-radius: 4px; font-size: 0.92em; }

@@ -78,7 +78,7 @@ function harness(report) {
     load: (relative) => load(path.join(src, relative)),
     render() {
       hook = 0;
-      return this.load("components/views/GamesTab.tsx").default({ dataRevision: 0 });
+      return this.load("components/views/GamesTab.tsx").default({});
     },
     get modal() { return modal; },
     calls,
@@ -97,40 +97,70 @@ function nodes(node, type) {
 
 function game(offline) {
   return {
-    mod_id: "elden-ring", app_name: "Elden Ring", steam_app_id: "1245620",
+    mod_id: "elden-ring", mod_name: "Elden Ring - Fix", app_name: "Elden Ring", steam_app_id: "1245620",
     game_path: "game", file_status: "not_detected", files_present: [], files_missing: [],
     mod_files: [], wine_dll_overrides: [], source_kind: "archive", offline_only: offline,
   };
 }
 
-test("Shared game title adds Offline without losing New", () => {
-  const h = harness();
-  const { GameTitle, gameDescription } = h.load("components/views/GameDetails.tsx");
-  const title = GameTitle({ game: { ...game(true), update_available: true } });
-  assert.equal(nodes(title, "strong")[0].props.children, "Elden Ring");
-  assert.ok(JSON.stringify(title).includes("Offline"));
-  assert.ok(JSON.stringify(title).includes("New"));
-  assert.ok(!JSON.stringify(GameTitle({ game: game(false) })).includes("Offline"));
-  const tagged = JSON.stringify(GameTitle({
-    game: { ...game(false), display_tags: ["4x3-to-16x9-fix", "launcher-1920x1080-high"] },
-  }));
-  assert.ok(tagged.includes("4:3 -> 16:9 fix · Launcher 1920x1080 high"), tagged);
-  const unresolved = gameDescription(game(true), true);
-  assert.ok(JSON.stringify(unresolved).includes("Offline · .exe"));
+test("log lines of every mod and of the plugin are split into date, time, level and text", () => {
+  const { parseLog, LogText } = harness().load("components/views/LogText.tsx");
+  const parsed = (line) => { const { date, time, level, text } = parseLog(line)[0]; return [date, time, level, text]; };
+  const DAY = "2026-12-29";
+  for (const [line, expected] of [
+    [`[${DAY} 10:13:53.096] [MGS4_ARFix] [info] MGS4_ARFix 1.0.0`, [DAY, "10:13:53", "info", "MGS4_ARFix 1.0.0"]],
+    [`[${DAY} 10:13:53.096] [KH3_ARFix] [warning] [dllmain.cpp:491] Render target fit: not found.`, [DAY, "10:13:53", "warning", "Render target fit: not found."]],
+    [`[${DAY} 10:13:53] [info] Config Parse: [FOV]: FOVPercent = 100`, [DAY, "10:13:53", "info", "Config Parse: [FOV]: FOVPercent = 100"]],
+    [`[${DAY} 10:13:53] [error] Hook failed`, [DAY, "10:13:53", "error", "Hook failed"]],
+    ["[23:22:13] Enabled 1, Resolution 1280x800", ["", "23:22:13", "info", "Enabled 1, Resolution 1280x800"]],
+    ["18:04:59.104 installed", ["", "18:04:59", "info", "installed"]],
+    [`${DAY} 11:13:13,283 WARNING Steam library is unavailable: /run/media/x`, [DAY, "11:13:13", "warning", "Steam library is unavailable: /run/media/x"]],
+    [`${DAY} 11:13:13,283 INFO Checking Halo: The Master Chief Collection`, [DAY, "11:13:13", "info", "Checking Halo: The Master Chief Collection"]],
+    ["Information about errors", ["", "", "info", "Information about errors"]],
+    ["[AspectRatio] Width = 4", ["", "", "info", "[AspectRatio] Width = 4"]],
+  ]) assert.deepEqual([...parsed(line)], expected, line);
+
+  const details = parseLog(`${DAY} 10:00:00,1 ERROR Scan failed\r\nTraceback:\r\n\r\n${DAY} 10:00:01,1 INFO Next`);
+  assert.deepEqual(details.map(({ level, text }) => [level, text]).join(), "error,Scan failed,error,Traceback:,info,Next");
+  const shown = JSON.stringify(LogText({ text: `[${DAY} 10:00:00] [info] a\n[${DAY} 10:00:01] [info] ----------\n[2026-12-30 10:00:00] [debug] b` }));
+  assert.equal(shown.split(DAY).length - 1, 1, "each date once");
+  assert.ok(shown.includes("2026-12-30") && !shown.includes("-----"));
+  assert.equal(parseLog("").length, 0);
 });
 
-test("Scan summary counts found supported games instead of scanned apps", () => {
-  for (const count of [0, 1, 2]) {
-    const h = harness({
-      supported_games: Array.from({ length: count }, (_, index) => ({
-        ...game(false), mod_id: `mod-${index}`, game_path: `game-${index}`,
-      })),
-      warnings: [], steam_scan: { apps_scanned: 40, libraries_scanned: 3 },
-      catalogued_mods: 116,
-    });
-    const statuses = nodes(h.render(), "div").filter((node) => node.props.role === "status");
-    assert.ok(statuses.some((node) => node.props.children === `Found ${count} supported games.`));
-    assert.ok(!statuses.some((node) => String(node.props.children).includes("Scanned 40")));
+test("the Readme, Log and Edit pages show version, author and folder, and never claim an unknown version", () => {
+  const { GameDetails } = harness().load("components/views/GameDetails.tsx");
+  const words = (node) => (Array.isArray(node) ? node.map(words).join("") : node && typeof node === "object" ? words(node.props.children) : node || "");
+  const shown = (extra, view) => nodes(GameDetails({
+    game: { ...game(false), game_path: "/games/Example", ...extra }, view, readme: { content: "", loading: false }, logs: [],
+    ini: { lines: [], loaded: true, exists: false, saving: false, status: "" }, onBack() {}, onIniCommit() {},
+  }), "div").map(words);
+  const present = { files_present: ["Fix.asi"], mod_version: "1.1.0", mod_authors: ["TLin-Y", "rebtd7"] };
+  for (const view of ["readme", "log", "manage"]) {
+    for (const [extra, line] of [
+      [{ ...present, installed_version: "1.1.0" }, "v1.1.0 · TLin-Y, rebtd7"], [{ ...present, installed_version: "" }, "v? → v1.1.0 · TLin-Y, rebtd7"],
+      [{ ...present, installed_version: "1.0.1" }, "v1.0.1 → v1.1.0 · TLin-Y, rebtd7"], [{ mod_version: "1.1.0" }, "v1.1.0"], [{ mod_authors: ["TLin-Y"] }, "TLin-Y"],
+    ]) assert.ok(shown(extra, view).includes(line), `${view}: ${line}`);
+    assert.equal(shown(present, view).filter((line) => line === "Game folder: /games/Example").length, 1);
+  }
+});
+
+test("the line under a game's name has three levels, the most important first", () => {
+  const { gameTags } = harness().load("components/views/GameDetails.tsx");
+  const tags = (extra) => nodes(gameTags({ ...game(false), ...extra }), "span")
+    .map((part) => [part.props.children, part.props.style.color]);
+  const [RED, YELLOW, GREY] = ["#ff4d4d", "#ffd84d", "#8b929a"];
+  assert.equal(gameTags(game(false)), undefined);
+  assert.deepEqual(
+    tags({ display_tags: ["fov-fix", "read-readme"], runtime: "Proton", update_available: true, offline_only: true, manual: true }),
+    [["Offline only", RED], ["Manual install", RED], ["New version", YELLOW], ["Read Readme", YELLOW], ["FOV fix", GREY], ["Proton", GREY]],
+  );
+  for (const [tag, label] of [
+    ["back-up-save", "Back up save"], ["may-be-outdated", "May be outdated"], ["set-3840x2160", "Set 3840x2160"],
+    ["proton-only", "Proton only"], ["game-v1-2-2", "Game v1.2.2"], ["launcher-1920x1080", "Launcher 1920x1080"],
+  ]) assert.deepEqual(tags({ display_tags: [tag] }), [[label, YELLOW]]);
+  for (const [tag, label] of [["4x3-to-16x9", "4:3 -> 16:9"], ["for-16x10", "For 16:10"], ["f9-zoom", "F9 zoom"]]) {
+    assert.deepEqual(tags({ display_tags: [tag] }), [[label, GREY]]);
   }
 });
 
@@ -174,8 +204,9 @@ test("A native build blocks Apply and Apply all but keeps Remove", () => {
     return {
       locked: !!nodes(tree, "ToggleField")[0].props.disabled,
       alert: nodes(tree, "div").filter((node) => node.props.role === "alert").map((node) => String(node.props.children)).join(),
-      batch: nodes(tree, "ButtonItem").some((node) => String(node.props.children).startsWith("Apply all")),
-      remove: nodes(tree, "ButtonItem").find((node) => node.props.children === "Remove partial mod files"),
+      batch: nodes(tree, "DialogButton").some((node) => String(node.props.children).startsWith("Apply all")),
+      update: nodes(tree, "DialogButton").find((node) => node.props.children === "Update to v1.1.0"),
+      remove: nodes(tree, "DialogButton").find((node) => node.props.children === "Remove partial mod files"),
     };
   };
   const native = card({ native_build: "linux" });
@@ -183,7 +214,9 @@ test("A native build blocks Apply and Apply all but keeps Remove", () => {
   assert.match(native.alert, /^Native Linux build detected/);
   assert.match(card({ native_build: "macos" }).alert, /^Native macOS build detected/);
   assert.ok(!card({ native_build: "linux", file_status: "complete" }).locked);
-  assert.equal(card({ native_build: "linux", file_status: "partial" }).remove.props.disabled, false);
+  const old = { file_status: "partial", mod_version: "1.1.0" };
+  assert.equal(card({ ...old, native_build: "linux" }).remove.props.disabled, false, "Update cannot run, so the old files can be removed");
+  assert.deepEqual([card(old).remove, card(old).update.props.disabled], [undefined, false], "Update cleans up by itself");
   const unsure = card({ native_build: "unsure" });
   assert.ok(!unsure.locked && unsure.batch);
   assert.match(unsure.alert, /^Could not tell which build/);
@@ -204,7 +237,7 @@ test("Author downloads offer the author's page and stay off until the zip is fou
   const text = (tree) => nodes(tree, "div").map((node) => String(node.props.children)).join("|");
   const missing = card({ download_file: "" });
   assert.ok(nodes(missing, "ToggleField")[0].props.disabled);
-  const actions = ["Get", "Choose zip", "Edit", "ReadMe"];
+  const actions = ["Get", "Choose zip", "Edit", "Readme"];
   const buttons = (tree) => nodes(tree, "DialogButton").map((node) => node.props.children).filter((name) => actions.includes(name));
   assert.deepEqual(buttons(missing), ["Get", "Choose zip"]);
   nodes(missing, "DialogButton").find((node) => node.props.children === "Get").props.onClick();
@@ -213,7 +246,7 @@ test("Author downloads offer the author's page and stay off until the zip is fou
   assert.ok(text(missing).includes("Not hosted here."));
   const found = card({ download_file: "C:\\Users\\me\\Downloads\\mod v2.zip" });
   assert.ok(!nodes(found, "ToggleField")[0].props.disabled);
-  assert.deepEqual(buttons(found), ["Edit", "ReadMe"]);
+  assert.deepEqual(buttons(found), ["Edit", "Readme"]);
   assert.ok(text(found).includes("Zip: mod v2.zip"), text(found));
   assert.ok(text(card({ download_file: "/x/mod.zip" })).includes("Zip: mod.zip"));
 });

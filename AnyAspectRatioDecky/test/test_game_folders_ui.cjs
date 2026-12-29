@@ -12,6 +12,8 @@ function renderSection({ folders = [], pick, add, remove }) {
   const element = (type, props) => ({ type, props: props || {} });
   const dependencies = {
     "../../i18n": i18n,
+    "./ui": new Proxy({}, { get: (_, name) => name }),
+    "../../services/formatters": { shortPath: (path) => path },
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "@decky/ui": { ButtonItem: "ButtonItem", DialogButton: "DialogButton", PanelSection: "PanelSection",
       PanelSectionRow: "PanelSectionRow" },
@@ -40,8 +42,7 @@ function renderSection({ folders = [], pick, add, remove }) {
   return {
     tree, calls, errors,
     get changed() { return changed; },
-    button: (text) => find(tree, (node) => (node.type === "ButtonItem" || node.type === "DialogButton")
-      && [].concat(node.props.children).join("") === text),
+    button: (text) => find(tree, (node) => (node.type === "Button" && node.props.children === text) || (node.type === "ItemRow" && node.props.action === text)),
   };
 }
 

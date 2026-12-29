@@ -32,7 +32,7 @@ Still in the container settings, open **Environment Variables** and add:
 |---|---|
 | `WINEDLLOVERRIDES` | `dinput8=n,b` |
 
-Use the value from the mod's ReadMe. For most mods it is `dinput8=n,b`; some use another name instead of `dinput8` (for example `winmm=n,b`).
+Use the value from the mod's Readme. For most mods it is `dinput8=n,b`; some use another name instead of `dinput8` (for example `winmm=n,b`).
 
 ![The WINEDLLOVERRIDES environment variable](./images/android-environment.jpg)
 

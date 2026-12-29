@@ -6,7 +6,7 @@ This Decky plugin finds your supported games (in every Steam library, including 
 
 | Apply a fix per game                     | Edit its settings                                 |
 | ---------------------------------------- | ------------------------------------------------- |
-| ![Games tab](../resources/games-tab.jpg?v=4556e8ed) | ![Editing a fix's INI](../resources/edit-ini.jpg) |
+| ![Games tab](../resources/games-tab.jpg?v=260) | ![Editing a fix's INI](../resources/edit-ini.jpg?v=260) |
 
 ## Install
 
@@ -16,9 +16,9 @@ This Decky plugin finds your supported games (in every Steam library, including 
 
 **From ZIP:**
 
-1. Download `AnyAspectRatio-2.5.0.zip` from the [latest release](https://github.com/TLin-Y/SteamAnyAspectRatioMods/releases/latest) and put it on the Deck.
+1. Download `AnyAspectRatio-2.6.0.zip` from the [latest release](https://github.com/TLin-Y/SteamAnyAspectRatioMods/releases/latest) and put it on the Deck.
 2. In Decky, open **Settings → General** and turn on **Developer mode**.
-3. Open **Settings → Developer → Install Plugin from ZIP** and pick the zip.
+3. Open **Settings → Developer → Install Plugin from ZIP File** and pick the zip.
 4. Open **AnyAspectRatio**; it finds your supported games by itself.
 
 On DroidDeck, open Decky's settings, go to **Plugins → From ZIP**, press **Install from ZIP** and pick the zip. The plugin loads in the next Steam session, so restart Steam:
@@ -41,11 +41,12 @@ Adjust your system resolution and in-game resolution so the mod works properly:
 ## Good to know
 
 - Fixes are made for the Steam version of each game. A game update may need a new fix.
-- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, press **Remove** and tell me which game.
+- Fixes by **Lyall** are shipped as-is and not all tested by me. If one misbehaves, turn its switch off and tell me which game.
 - Anti-cheat or online games: use fixes at your own risk.
 - This plugin has zero tracking or upload code, whether offline mode is on or off.
 - **Settings → Offline mode** blocks all internet use. Import the offline mods pack from the release page first.
-- Uninstalling the plugin keeps applied fixes. Press **Remove** on each game first if you want them gone.
+- Uninstalling the plugin keeps applied fixes. Turn off the switch of each game first if you want them gone.
+- [Every setting explained](../docs/advanced-settings.md)
 
 ## License
 

@@ -1,5 +1,6 @@
-import { forwardRef,
+import {
   cloneElement,
+  forwardRef,
   isValidElement,
   useEffect,
   useRef,
@@ -22,7 +23,7 @@ export const Navigation = {
 
 export function PanelSection({ title, children }: { title?: ReactNode; children?: ReactNode }) {
   return (
-    <section className="aar-section">
+    <section className="aar-panel">
       {title && <h2 className="aar-section-title">{title}</h2>}
       {children}
     </section>
@@ -33,9 +34,11 @@ export function PanelSectionRow({ children }: { children?: ReactNode }) {
   return <div className="aar-row">{children}</div>;
 }
 
+export const GamepadButton = { BUMPER_LEFT: 5, BUMPER_RIGHT: 6, TRIGGER_LEFT: 7, TRIGGER_RIGHT: 8 };
+
 /** Steam's gamepad focus container; the browser handles focus here, so a plain div is enough. */
 export const Focusable = forwardRef<HTMLDivElement, {
-  children?: ReactNode; style?: CSSProperties; className?: string; "flow-children"?: string;
+  children?: ReactNode; style?: CSSProperties; className?: string; "flow-children"?: string; noFocusRing?: boolean; onCancelButton?: () => void; onButtonDown?: (event: CustomEvent<{ button: number; is_repeat?: boolean }>) => void; onButtonUp?: () => void; onGamepadBlur?: () => void;
 }>(({ children, style, className }, ref) => <div ref={ref} className={className} style={style}>{children}</div>);
 
 type ButtonProps = {
@@ -45,24 +48,14 @@ type ButtonProps = {
   style?: CSSProperties;
   className?: string;
   "aria-label"?: string;
+  "aria-current"?: "page";
   "aria-pressed"?: boolean;
+  "aria-expanded"?: boolean;
 };
 
-export function DialogButton({ children, onClick, disabled, style, className, "aria-label": label, "aria-pressed": pressed }: ButtonProps) {
-  return (
-    <button
-      type="button"
-      className={`aar-button ${className ?? ""}`}
-      style={style}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={pressed}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
+export const DialogButton = forwardRef<HTMLButtonElement, ButtonProps>(({ className, ...button }, ref) => (
+  <button ref={ref} type="button" className={`aar-button ${className ?? ""}`} {...button} />
+));
 
 export function ButtonItem({
   children, onClick, disabled, label, description,
@@ -141,6 +134,7 @@ export function DropdownItem({ label, description, rgOptions, selectedOption, di
   label?: ReactNode;
   description?: ReactNode;
   layout?: "below" | "inline";
+  bottomSeparator?: "standard" | "thick" | "none";
   rgOptions: DropdownOption[];
   selectedOption: unknown;
   disabled?: boolean;

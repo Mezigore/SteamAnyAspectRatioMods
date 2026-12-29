@@ -54,7 +54,7 @@ function createHarness(offline = false) {
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "@decky/ui": {
       ...Object.fromEntries(
-        ["ButtonItem", "ConfirmModal", "DialogButton", "Focusable", "PanelSection", "PanelSectionRow", "showModal"]
+        ["PanelSectionRow", "showModal"]
           .map((name) => [name, name]),
       ),
       Navigation: { NavigateToExternalWeb: (url) => opened.push(url) },
@@ -65,10 +65,11 @@ function createHarness(offline = false) {
     "../../services/formatters": formatters,
     "../modals/CleanupModal": { CleanupModal: "CleanupModal" },
     "./ScrollText": { ScrollText: "ScrollText" },
-    "./GuideView": {
-      GuideView: "GuideView",
-      guides: () => [{ id: "decky", title: "Steam Deck plugin", blocks: [] }, { id: "manual", title: "Manual install", blocks: [] }],
-    },
+    "./GameFilter": { GameFilter: "GameFilter" },
+    "./SupportedGames": { ModCount: "ModCount", ModList: "ModList", supportedGames: () => [] },
+    "../../services/remembered": { useRemembered: (_key, initial) => hooks.useState(initial) },
+    "./ui": new Proxy({}, { get: (_, name) => name }),
+    "../../services/store": compile("../src/services/store.ts", { react: hooks }),
     "../../services/manualRefresh": { useManualRefresh: () => true },
     "../../i18n": i18n,
   });
@@ -102,46 +103,43 @@ function createHarness(offline = false) {
   };
 }
 
-test("How to use opens this device's guide in the tab, switches guides, and Back returns", () => {
+const listed = (node) => (Array.isArray(node) ? node.flatMap(listed) : node && typeof node === "object"
+  ? [...(node.type === "Button" ? [node] : []), ...listed(node.props?.children)] : []);
+const updateButton = (tree) => {
+  const buttons = listed(tree);
+  return buttons.find((button) => button.props.children === "Update catalog & mods");
+};
+
+test("import and delete stand below the authors and report there, delete marked as risky", async () => {
   const h = createHarness();
-  const page = () => {
-    const node = h.find(h.render(), (n) => typeof n.type === "function" && n.type.name === "GuidePage");
-    return node && node.type(node.props);
-  };
-  assert.equal(page(), undefined);
-  h.find(h.render(), (n) => n.type === "ButtonItem" && n.props.children === "How to use").props.onClick();
-  let tree = page();
-  assert.equal(h.find(tree, (n) => n.type === "GuideView").props.guide.id, "decky");
-  const switches = (node) => h.find(node, (n) => n.type === "Focusable").props.children;
-  assert.deepEqual(switches(tree).map((button) => button.props.children), ["Manual install"]);
-  switches(tree)[0].props.onClick();
-  tree = page();
-  assert.equal(h.find(tree, (n) => n.type === "GuideView").props.guide.id, "manual");
-  assert.deepEqual(switches(tree).map((button) => button.props.children), ["Steam Deck plugin"]);
-  assert.equal(h.opened.length, 0);
-  h.find(tree, (n) => n.type === "ButtonItem" && n.props.children === "Back").props.onClick();
-  assert.equal(page(), undefined);
+  await h.load();
+  const order = JSON.stringify(h.render());
+  const at = (words) => { assert.ok(order.includes(words), words); return order.indexOf(words); };
+  const places = ["Update catalog & mods", "Authors", "Thank you to every author.", "Import offline mods pack", "no offline pack imported", "Delete all local files"].map(at);
+  assert.deepEqual(places, [...places].sort((a, b) => a - b));
+  const tone = (label) => h.find(h.render(), (n) => n.type === "Button" && String(n.props.children).startsWith(label)).props.kind;
+  assert.deepEqual([tone("Import"), tone("Delete")], [undefined, "danger"]);
 });
 
-test("catalog update comes right after How to use, reports progress and refreshes the UI", async () => {
+test("catalog update reports progress and refreshes the UI", async () => {
   const h = createHarness();
   let tree = h.render();
-  let button = tree.props.children[1].props.children;
+  let button = updateButton(tree);
   assert.equal(button.props.children, "Update catalog & mods");
   assert.equal(button.props.disabled, true);
   await h.load();
   tree = h.render();
-  button = tree.props.children[1].props.children;
+  button = updateButton(tree);
   assert.equal(button.props.disabled, false);
   const operation = button.props.onClick();
   tree = h.render();
-  assert.equal(tree.props.children[1].props.children.props.disabled, true);
-  assert.equal(h.find(tree, (n) => n.props?.role === "status").props.children, "Checking the repository for updates...");
+  assert.equal(updateButton(tree).props.disabled, true);
+  assert.equal(h.find(tree, (n) => n.type === "Status" && !!n.props.children && n.props.level !== "info").props.children, "Checking the repository for updates...");
   h.resolveUpdate({ catalog_changed: true, mod_count: 100, local_archive_count: 3, warnings: ["Archive warning"] });
   await operation;
   tree = h.render();
-  assert.match(h.find(tree, (n) => n.props?.role === "status").props.children, /Catalog updated: 100 mod\(s\), 3 local archive\(s\)/);
-  assert.match(h.find(tree, (n) => n.props?.role === "status").props.children, /Archive warning/);
+  assert.match(h.find(tree, (n) => n.type === "Status" && !!n.props.children && n.props.level !== "info").props.children, /Catalog updated: 100 mod\(s\), 3 local archive\(s\)/);
+  assert.match(h.find(tree, (n) => n.type === "Status" && !!n.props.children && n.props.level !== "info").props.children, /Archive warning/);
   assert.equal(h.updateCalls, 1);
   assert.equal(h.changed, 1);
   await h.load();
@@ -151,19 +149,19 @@ test("catalog update comes right after How to use, reports progress and refreshe
 test("offline mode disables catalog update", async () => {
   const h = createHarness(true);
   await h.load();
-  assert.equal(h.render().props.children[1].props.children.props.disabled, true);
+  assert.equal(updateButton(h.render()).props.disabled, true);
   assert.equal(h.updateCalls, 0);
 });
 
 test("catalog update errors are surfaced without reporting success", async () => {
   const h = createHarness();
   await h.load();
-  const operation = h.render().props.children[1].props.children.props.onClick();
+  const operation = updateButton(h.render()).props.onClick();
   h.rejectUpdate(new Error("Network unavailable"));
   await operation;
   assert.deepEqual(h.errors, [["Update failed", "Network unavailable"]]);
   assert.equal(h.changed, 0);
-  assert.equal(h.render().props.children[1].props.children.props.disabled, false);
+  assert.equal(updateButton(h.render()).props.disabled, false);
 });
 
 test("backup-target replacement confirmation explains the original-file backup", async () => {
@@ -202,7 +200,7 @@ test("backup-target replacement confirmation explains the original-file backup",
     ["AI_TheSomniumFiles_Data/Managed/Assembly-CSharp.dll"],
   );
   const [gameLine, title] = modal.props.strTitle.props.children;
-  assert.deepEqual(gameLine.props, { style: { display: "block", color: "#ffd84d" }, children: "AI: The Somnium Files" });
+  assert.deepEqual(gameLine.props, { style: { color: "#ffd84d" }, children: "AI: The Somnium Files" });
   assert.equal(title, "Replace original game file?");
   assert.match(modal.props.strDescription, /requires replacing the original/);
   assert.match(modal.props.strDescription, /backed up so it can be restored/);

@@ -23,10 +23,10 @@ function Dropdown({ label, title, onOpen, children }: {
   children: ReactNode;
 }) {
   return (
-    <span className="aar-dropdown" tabIndex={0} title={title} onMouseEnter={onOpen} onFocus={onOpen}>
-      <span className="aar-dropdown-label">{label}</span>
-      <span className="aar-dropdown-menu">
-        <span className="aar-dropdown-panel">{children}</span>
+    <span className="aar-menu" tabIndex={0} title={title} onMouseEnter={onOpen} onFocus={onOpen}>
+      <span className="aar-menu-label">{label}</span>
+      <span className="aar-menu-popup">
+        <span className="aar-menu-panel">{children}</span>
       </span>
     </span>
   );
