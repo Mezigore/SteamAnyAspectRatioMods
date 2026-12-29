@@ -1,6 +1,7 @@
 import configparser
 import sys
 import unittest
+from dataclasses import replace
 from operator import attrgetter
 from zipfile import ZipFile
 
@@ -89,10 +90,11 @@ PINNED = {
     },
     "phoenix-wright-ace-attorney-trilogy": {
         "steam_app_id": "787480", "install_dir": "Phoenix Wright Ace Attorney Trilogy", "executable": "PWAAT.exe",
-        "display_tags": ("must-read-readme", "new-res-in-game-menu"), "wine_dll_overrides": (),
+        "display_tags": ("read-readme",), "wine_dll_overrides": (),
         "backups": (ModBackup("PWAAT_Data/Managed/Assembly-CSharp.dll",
                               "PWAAT_Data/Managed/Assembly-CSharp.dll.pwaat-original.bak"),),
     },
+    "signalis": {"credits": ("TLin-Y", "khazar321")},
     "final-fantasy-xiii": {
         "source.destination": "white_data/prog/win/bin", "credits": ("TLin-Y", "rebtd7"),
         "wine_dll_overrides": ("d3d9,dinput8=n,b",),
@@ -193,12 +195,12 @@ PINNED = {
         "steam_app_id": "1868140", "install_dir": "Dave the Diver", "executable": "DaveTheDiver.exe",
         "files": ("winmm.dll", "Dave_ARFix.asi", "Dave_ARFix.ini"), "ini_file": "Dave_ARFix.ini",
         "wine_dll_overrides": ("winmm=n,b",), "source.kind": "archive",
-        "source.path": "DAVE THE DIVER/DAVE-THE-DIVER-v1.5.0.zip", "display_tags": ("proton-only", "adjustable-text-size"),
+        "source.path": "DAVE THE DIVER/DAVE-THE-DIVER-v1.5.0.zip", "display_tags": ("proton-only", "text-size"),
     },
     "brotato": {
         "steam_app_id": "1942280", "install_dir": "Brotato", "executable": "Brotato.exe",
         "files": ("override.cfg", "AnyAspectRatio.gd"), "ini_file": None, "wine_dll_overrides": (),
-        "display_tags": ("fullscreen",),
+        "display_tags": ("set-fullscreen",),
         "source.kind": "archive", "source.path": "Brotato/Brotato-v1.0.0.zip",
     },
     "call-of-juarez-gunslinger": {
@@ -206,7 +208,7 @@ PINNED = {
         "files": ("d3d9.dll", "CoJGunslinger_ARFix.asi", "CoJGunslinger_ARFix.ini"), "ini_file": "CoJGunslinger_ARFix.ini",
         "wine_dll_overrides": ("d3d9=n,b",), "source.kind": "archive",
         "source.path": "Call of Juarez Gunslinger/Call-of-Juarez-Gunslinger-v1.0.0.zip",
-        "display_tags": ("fullscreen", "4x3-to-16x9-fix", "fov-fix"),
+        "display_tags": (),
     },
     "octopath-traveler": {
         "steam_app_id": "921570", "install_dir": "OCTOPATH TRAVELER",
@@ -383,6 +385,9 @@ def _ini_value(config: configparser.ConfigParser, section: str, key: str, expect
             return config.getfloat(section, key)
 
 
+MAX_TAG_LENGTH = 18
+
+
 class CatalogContentTests(unittest.TestCase):
     """The shipped catalog.json and the mod files it points at in this repository."""
 
@@ -509,6 +514,19 @@ class CatalogContentTests(unittest.TestCase):
         tagged = {mod.mod_id for mod in self.mods if "stretch" in mod.display_tags}
         self.assertEqual(STRETCHED, tagged)
         self.assertTrue(all("(Stretch)" not in catalog_mod(mod_id).name for mod_id in tagged))
+
+    def test_versions_come_from_the_zip_names(self) -> None:
+        for path, version in (
+            ("a/Kingdom-Hearts-HD-1.5-2.5-ReMIX-v1.0.2.zip", "1.0.2"), ("a/PoPTLCFix_0.8.6.zip", "0.8.6"),
+            ("a/Fix-v2.0.zip", "2.0"), ("a/patch.zip", ""), ("a/Elden Ring Ultrawide Fix-7870-1-0-1-1746293446.zip", ""),
+        ):
+            with self.subTest(path):
+                self.assertEqual(version, replace(self.own[0], source=replace(self.own[0].source, path=path)).version)
+        self.assertEqual([], [mod.mod_id for mod in self.own if mod.source.kind == "archive" and not mod.version])
+
+    def test_display_tags_are_short_enough_for_the_line_under_a_game(self) -> None:
+        long_tags = {tag for mod in self.mods for tag in mod.display_tags if len(tag) > MAX_TAG_LENGTH}
+        self.assertEqual(long_tags, set())
 
     def test_credits_rank_the_owner_first_with_support_links(self) -> None:
         authors = {author["name"]: author for author in summarize_credits(self.mods)}

@@ -53,6 +53,22 @@ class AppliedVersionTests(PluginTest):
         self.set_applied(updated, False, [])
         self.assertEqual({}, self.applied_hashes())
 
+    def test_the_installed_version_is_only_claimed_for_the_archive_the_plugin_installed(self) -> None:
+        def versions(entry: ModDefinition) -> tuple[str, str]:
+            game = self.scan(entry)
+            self.assertEqual(("TLin-Y",), game.mod_authors)
+            return game.installed_version, game.mod_version
+
+        latest = HASHED.version
+        self.assertTrue(latest)
+        self.assertEqual(("", latest), versions(HASHED))
+        self.touch(HASHED.files[0])
+        self.assertEqual(("", latest), versions(HASHED), "files the user copied")
+        self.set_applied(HASHED, True, [])
+        self.assertEqual((latest, latest), versions(HASHED))
+        updated = replace(HASHED, source=replace(HASHED.source, sha256="a" * 64, path="Game/Game-v9.8.7.zip"))
+        self.assertEqual(("", "9.8.7"), versions(updated))
+
     def test_native_build_refuses_apply_but_not_remove(self) -> None:
         entry = catalog_mod("shogun-showdown")
         report = self.report(entry, apps=[app_for(entry, self.game, "Game")])
@@ -123,7 +139,7 @@ class AppliedVersionTests(PluginTest):
         with self.assertRaisesRegex(ValueError, "Mod files were applied"):
             self.set_applied(HASHED, True, [])
 
-    def test_confirmed_update_replaces_the_files_and_clears_the_badge_everywhere(self) -> None:
+    def test_an_update_replaces_the_files_and_clears_the_badge_everywhere(self) -> None:
         re2 = catalog_mod("resident-evil-2")
         pack = self.folder("pack")
         set_pack_dir(pack)
@@ -147,15 +163,13 @@ class AppliedVersionTests(PluginTest):
             active[0] = replace(old, source=replace(old.source, sha256=archive(b"new")))
             self.assertTrue(cached_badge())
             self.assertTrue(badge(self.call("scan_supported_games")))
-            for choice in (None, False):
-                with self.subTest(choice=choice):
-                    result = self.call("set_mod_applied", old.mod_id, str(self.game), True, choice)
-                    self.assertEqual(set(old.files), set(result["conflicting_files"]))
-                    stale = self.call("scan_supported_games")
-                    self.assertTrue(badge(stale))
+            result = self.call("set_mod_applied", old.mod_id, str(self.game), True, False)
+            self.assertEqual(set(old.files), set(result["conflicting_files"]))
+            stale = self.call("scan_supported_games")
+            self.assertTrue(badge(stale), "the user kept the old files")
             self.assertEqual(old.source.sha256, self.applied_hashes()[str(self.game)][old.mod_id])
 
-            self.assertEqual([], self.call("set_mod_applied", old.mod_id, str(self.game), True, True)["conflicting_files"])
+            self.assertEqual([], self.call("set_mod_applied", old.mod_id, str(self.game), True)["conflicting_files"])
             self.assert_files(dict.fromkeys(old.files, "new"))
             self.assertEqual(active[0].source.sha256, self.applied_hashes()[str(self.game)][old.mod_id])
             self.assertIsNone(self.call("get_cached_scan"))

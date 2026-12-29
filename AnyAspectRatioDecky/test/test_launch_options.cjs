@@ -215,3 +215,20 @@ test("incomplete quoting is refused", async () => {
   const { api } = loadLaunchOptions({ 1: '%command% -name "unterminated' });
   await assert.rejects(api.prepareLaunchOptions(1, "mod", ["dinput8=n,b"]), /incomplete quoting/);
 });
+
+test("an update replaces the override that only the old version needed, and keeps the user's own", async () => {
+  for (const [initial, updated] of [
+    ["", 'WINEDLLOVERRIDES="winmm=n,b" %command%'],
+    ['WINEDLLOVERRIDES="dxgi=n,b" %command% -x', 'WINEDLLOVERRIDES="dxgi=n,b;winmm=n,b" %command% -x'],
+    ['WINEDLLOVERRIDES="dinput8=n,b" %command%', 'WINEDLLOVERRIDES="dinput8=n,b;winmm=n,b" %command%'],
+  ]) {
+    const { api, options } = loadLaunchOptions({ 1: initial });
+    await applyMod(api, 1, "mod", ["dinput8=n,b"]);
+    const plan = await api.prepareLaunchOptions(1, "mod", ["winmm=n,b"]);
+    assert.equal(plan.proposedOptions, updated);
+    await api.applyLaunchOptions(plan, ["winmm=n,b"]);
+    assert.equal(options[1], updated);
+    await api.removeLaunchOptions(1, "mod");
+    assert.equal(options[1], initial);
+  }
+});

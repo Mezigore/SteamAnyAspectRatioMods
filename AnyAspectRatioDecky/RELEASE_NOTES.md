@@ -1,11 +1,29 @@
-# AnyAspectRatio v2.5.0: one tap per game on Steam Deck, Windows, macOS, Linux and iOS, now with native Linux and macOS games
+# AnyAspectRatio v2.6.0: one tap per game on Steam Deck, Windows, macOS, Linux and iOS, with a new look
+
+## New in 2.6.0
+
+![The Games, Mods and Settings tabs](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/resources/plugin-overview.jpg)
+
+- **New look:** one line per game with its switch, and groups you can fold: New version, Steam and Custom. Colours have a meaning: red means read this first, yellow needs something from you. The desktop app looks the same.
+- **Mods tab:** every supported game in one list that you can search, with the mod's author and version. Each author has a page.
+- **Gamepad:** the D-pad reaches everything and scrolls long texts. **L1 / R1** switch tabs, **L2 / R2** scroll a page (hold to keep going). **B** goes back to the list instead of closing the plugin.
+- **Edit page:** only the value of a setting can be changed, so its name can't be broken by accident.
+- **Fixed:** a game with a common `.exe` name, such as Zero Escape: The Nonary Games, no longer shows up as another game.
+- **Updates:** a card has an **Update** button. An update removes the files of the old version, and asks first only if settings you changed go back to their defaults.
+- **Excluded games** moved to Settings.
+- **Translations:** all 30 languages rewritten to sound natural.
+- **Fixed:** the panel no longer freezes during long work, and settings changed at the same moment are all kept.
+- **New fixes:** Castlevania Advance Collection, Castlevania: Belmont's Curse, Castlevania Dominus Collection, Dark Souls II: Scholar of the First Sin (offline only), Kingdom Hearts HD 2.8 Final Chapter Prologue, Life is Strange: Double Exposure, Life is Strange: Reunion, Mass Effect Legendary Edition, Metal Gear Solid, Metal Gear Solid 2, 3 and 4, Monster Hunter Stories 3, Noita, Rain World, Rune Factory: Guardians of Azuma and Tales of Zestiria.
+- **My own fixes now** for Kingdom Hearts HD 1.5+2.5 ReMIX and Kingdom Hearts III.
+- **Native Linux and macOS versions** for Dead Cells, Hotline Miami 2 and Mina the Hollower, Linux for Hotline Miami, macOS for Hades.
+- **Updated:** Celeste, Dark Souls: Remastered, Dragon's Dogma 2, Final Fantasy VII Remake Intergrade, Life is Strange Remastered, Ori and the Blind Forest, Resident Evil 4 (2005), Sea of Stars, Signalis, Sleeping Dogs and Tales of Symphonia.
 
 ## New in 2.5.0
 
 - **Native Linux and macOS games:** a mod can now also support a game's native Linux or macOS version, starting with Celeste. The Decky plugin and the desktop app install it and set (or show) the launch option. If the mod files are removed, the game still starts.
 - **Always up to date:** opening the plugin (or its Games tab) fetches the newest mod list and rescans your games, with a progress bar. Scan and Update buttons are only needed by hand now, so they sit behind **Settings > More settings**.
 - **Exclude games:** **Excluded games** above the game list picks the games the plugin leaves alone. Offline-only mods (Elden Ring, Dark Souls III, ACE COMBAT 8, Virtua Fighter 5) start excluded unless they are already applied.
-- **Clearer list:** newest installed games first (or A-Z), the game filter looks like a search box, the credits say how many of each author's mods are applied, and two installs of the same game (for example in CrossOver and CrossOver Preview) are both listed with their folders. The INI editor sets settings apart from comments, and ReadMe images fit the panel.
+- **Clearer list:** newest installed games first (or A-Z), the game filter looks like a search box, the credits say how many of each author's mods are applied, and two installs of the same game (for example in CrossOver and CrossOver Preview) are both listed with their folders. The INI editor sets settings apart from comments, and Readme images fit the panel.
 - **macOS:** games in CrossOver, CrossOver Preview and NotProton need no Wine DLL override any more; the app only copies the mod files.
 - **Linux desktop app:** about 30% smaller download, a new arm64 build, and Proton games get their DLL override in the game's own prefix, so there is no launch option to paste.
 - **Fixes:** the update check no longer runs into GitHub's hourly limit; Apply all shows one game's dialog at a time; changing a mod while the game runs tells you to restart it; a second copy of a game (DRAGON BALL Z: KAKAROT's HD edition) installed later is filled by Apply; the removal prompt names every changed INI and the settings you changed in it.
@@ -45,7 +63,7 @@
 
 ## New in 2.1.0
 
-- **New fixes:** Bayonetta, CRISIS CORE -FINAL FANTASY VII- REUNION, DYNASTY WARRIORS 6, Emperor: Rise of the Middle Kingdom, FINAL FANTASY XV WINDOWS EDITION, Hollow Knight, Hollow Knight: Silksong, Life is Strange Remastered, Life is Strange: Before the Storm Remastered, Life is Strange 2, Plants vs. Zombies GOTY Edition (16:9; back up your save first, see its ReadMe), STAR OCEAN THE SECOND STORY R and The Adventures of Elliot: The Millennium Tales.
+- **New fixes:** Bayonetta, CRISIS CORE -FINAL FANTASY VII- REUNION, DYNASTY WARRIORS 6, Emperor: Rise of the Middle Kingdom, FINAL FANTASY XV WINDOWS EDITION, Hollow Knight, Hollow Knight: Silksong, Life is Strange Remastered, Life is Strange: Before the Storm Remastered, Life is Strange 2, Plants vs. Zombies GOTY Edition (16:9; back up your save first, see its Readme), STAR OCEAN THE SECOND STORY R and The Adventures of Elliot: The Millennium Tales.
 - **Updated:** DAVE THE DIVER, Dead Cells, Devil May Cry 4 Special Edition, Devil May Cry 5, DmC Devil May Cry, Dynasty Warriors 3: Complete Edition Remastered, DYNASTY WARRIORS 7 and 8, Dynasty Warriors: Origins, Final Fantasy XIII, both Guacamelee! games, Ninja Gaiden Sigma 2, Nioh: Complete Edition, both Ori games, Persona 5 Royal, Resident Evil 2/3/4/7/Village/Requiem, SAMURAI WARRIORS: Spirit of Sanada, Warriors Orochi 3 and 4 Ultimate and Ys VIII: Lacrimosa of DANA.
 - **Removed:** Bloodstained: Ritual of the Night and Detroit: Become Human.
 - **Desktop app updates.** Check for a new version in the app and open its download.
@@ -108,12 +126,12 @@ Tired of black bars, stretched UI, or cropped cameras on your Deck's 16:10 scree
 - **Finds your games everywhere.** Scans every Steam library, including the microSD card. If a game was moved and exists in two places, the bigger install wins.
 - **Non-Steam games work too.** Added a GOG or DRM-free copy as a non-Steam shortcut? Point it directly at a unique catalogued executable. Wrapper scripts cannot be matched safely.
 - **Edit settings in the plugin.** Change resolution, aspect ratio or FOV right from Game Mode. Changes save automatically.
-- **Read the ReadMe in-game.** Each fix's instructions are one button away, and the screen shows which game folder it resolved.
+- **Read the Readme in-game.** Each fix's instructions are one button away, and the screen shows which game folder it resolved.
 - **Safe by design.**
   - Only the files listed for that mod are touched.
   - If a file differs from the mod's, it asks before replacing it.
   - When removing, it can keep your edited settings file.
-- **Manual fixes section.** A few fixes can't be installed automatically. They are listed with a ReadMe button, so you can still see which of your games have one.
+- **Manual fixes section.** A few fixes can't be installed automatically. They are listed with a Readme button, so you can still see which of your games have one.
 - **Always fresh.** The mod list refreshes when the plugin starts (unless Offline mode is on).
 - **Full offline mode.** One switch in Settings locks the plugin so it never connects to the internet: no startup refresh, no downloads, no tracking. It stays on after a reboot. Great if you care about privacy.
 - **Offline friendly.** Download or import the **Offline Pack** from the Mods tab to use its fixes without internet. You can also point the plugin at a folder of your own mod zips.

@@ -58,6 +58,10 @@ class SupportedGame:
     excluded: bool = False
     # When the game was installed or last updated (Unix seconds); the list shows the newest first.
     installed_at: int = 0
+    mod_version: str = ""
+    mod_authors: tuple[str, ...] = ()
+    # Empty when unknown: the plugin only knows the version it installed itself.
+    installed_version: str = ""
 
     @property
     def needs_windows_build(self) -> bool:
@@ -223,6 +227,8 @@ def _build_game(
         ),
         launch_wrapper=launch_wrapper,
         installed_at=_installed_at(found_executable, app, game_path),
+        mod_version=mod.version,
+        mod_authors=mod.authors,
     )
 
 

@@ -65,6 +65,7 @@ $runtimeFiles = @(
     "installer\launcher.py",
     "installer\mod_ini.py",
     "installer\mod_logs.py",
+    "installer\leftovers.py",
     "installer\plugin_updater.py",
     "installer\remove.py",
     "installer\staging.py",

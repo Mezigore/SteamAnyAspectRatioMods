@@ -28,7 +28,7 @@ from pathlib import Path
 LINUX = sys.platform.startswith("linux")
 PACK_MODS = (
     "sanabi", "hades", "undertale", "hotline-miami", "dark-souls-iii", "celeste", "dead-cells", "cuphead",
-    "star-ocean-the-second-story-r", "mina-the-hollower",
+    "dragons-dogma-2", "star-ocean-the-second-story-r", "mina-the-hollower",
 )
 STAR_OCEAN_SHORTCUT, MINA_SHORTCUT = 2890550795, 2759998140
 USER_REG = 'WINE REGISTRY Version 2\n\n#arch=win64\n\n[Software\\\\Wine\\\\DllOverrides] 1\n"atl100"="native,builtin"\n'
@@ -293,6 +293,22 @@ def run_fake(check: Check, backend, work: Path, pack: Path | None) -> None:
     call("set_mod_applied", "hotline-miami", str(hotline), False, None, False)
     left = sorted(path.name for path in hotline.iterdir())
     check.case("remove clears them", left == ["HotlineMiami.exe"], left)
+
+    # Dragon's Dogma 2 loaded through dinput8.dll until 1.0.1 and loads through winhttp.dll now: the same loader renamed.
+    dogma = folders / "Dragons Dogma 2"
+    write(dogma / "DD2.exe")
+    call("set_mod_applied", "dragons-dogma-2", str(dogma), True)
+    shutil.copy2(dogma / "winhttp.dll", dogma / "dinput8.dll")
+    check.case("an old version's loader is offered as an update", (game("dragons-dogma-2", dogma) or {}).get("update_available") is True)
+    call("set_mod_applied", "dragons-dogma-2", str(dogma), True)
+    left = sorted(path.name for path in dogma.glob("*.dll"))
+    check.case("apply deletes the old version's loader", left == ["winhttp.dll"], left, ("Deleted 1 files of older versions",))
+    write(dogma / "dinput8.dll", b"REFRAMEWORK")
+    check.case("another tool's DLL of that name is no update", (game("dragons-dogma-2", dogma) or {}).get("update_available") is False)
+    call("set_mod_applied", "dragons-dogma-2", str(dogma), True)
+    call("set_mod_applied", "dragons-dogma-2", str(dogma), False, None, False)
+    left = sorted(path.name for path in dogma.iterdir())
+    check.case("apply and remove leave another tool's DLL", left == ["DD2.exe", "dinput8.dll"], left)
 
     if sys.platform == "win32":
         check.case("Windows: no game asks for a DLL override", not any(g.get("wine_dll_overrides") for g in mine))

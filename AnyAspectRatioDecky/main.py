@@ -3,7 +3,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict, replace
 from functools import wraps
 from pathlib import Path
@@ -21,15 +21,16 @@ from helper import PLUGIN_NAME, errors, platform_hooks
 from helper.build_flavor import SELF_UPDATE_ENABLED
 from helper.errors import PluginError
 from helper.validator import Validator
+from installer import leftovers
 from installer.apply import apply_mod_files
 from installer.backups import MissingModBackupError
-from installer.mod_ini import read_mod_ini, update_existing_ini_resolution, write_mod_ini
+from installer.mod_ini import changed_settings, read_mod_ini, update_existing_ini_resolution, write_mod_ini
 from installer.mod_logs import existing_mod_logs, read_mod_log
 from installer.plugin_updater import check_for_update, install_update, read_installed_version
 from installer.remove import modified_ini_settings, remove_mod_files
 from logger.plugin_logger import log
 from scanner.author_downloads import applied_download, downloads_folder, import_download, keep_download
-from scanner.local_archives import scan_local_archives
+from scanner.local_archives import LOCAL_MOD_PREFIX, scan_local_archives
 from scanner.mod_catalog import (
     ModDefinition,
     SourceKind,
@@ -55,6 +56,7 @@ from store.plugin_store import (
     DEFAULT_CATALOG_PATH,
     MAX_CUSTOM_GAME_DIRS,
     MAX_EXCLUDED_GAMES,
+    InstalledFiles,
     PluginStore,
     Settings,
     validate_custom_game_dir,
@@ -91,15 +93,11 @@ def _user_downloads_folder() -> Path:
     return downloads_folder(Path(home) if home else None)
 
 
-def _update_available(game: SupportedGame, mod: ModDefinition, hashes: dict[str, dict[str, str]]) -> bool:
-    applied_hash = hashes.get(game.game_path, {}).get(mod.mod_id) if game.game_path else None
-    return bool(
-        game.files_present
-        and mod.source.kind == SourceKind.ARCHIVE
-        and mod.source.sha256
-        and applied_hash
-        and applied_hash != mod.source.sha256
-    )
+def _applied_hash(game: SupportedGame, mod: ModDefinition, hashes: dict[str, dict[str, str]]) -> str | None:
+    """The hash of the archive the plugin installed here; None when it did not, or the files are gone."""
+    if not game.game_path or not game.files_present or mod.source.kind != SourceKind.ARCHIVE:
+        return None
+    return hashes.get(game.game_path, {}).get(mod.mod_id)
 
 
 def _include_tracked_backup_targets(
@@ -196,6 +194,58 @@ def _find_mod_logs(files: Sequence[str], name: str, game_path: str | None, warni
     return []
 
 
+def _leftovers(mod: ModDefinition, game_path: str, installed: InstalledFiles, catalog_ids: Collection[str]) -> dict[Path, Path | None]:
+    records = installed.get(game_path, {})
+    gone = [mod_id for mod_id in records if mod_id not in catalog_ids and not mod_id.startswith(LOCAL_MOD_PREFIX)]
+    return leftovers.find(mod, game_path, records, gone)
+
+
+def _clean_up(store: PluginStore, mod: ModDefinition, game_path: str, applied: bool, conflicts: list[str]) -> list[str]:
+    """After Apply or Remove: delete what older versions left and record what is installed now. Returns the files in use."""
+    installed = store.load_installed_files()
+    catalog_ids = {known.mod_id for known in load_active_catalog(store, store.load_settings()).mods}
+    found = _leftovers(mod, game_path, installed, catalog_ids)
+    locked = leftovers.delete(found, game_path)
+    if found:
+        log.info("Deleted %d files of older versions: %s", len(found) - len(locked), mod.mod_id)
+    records = {
+        mod_id: files for mod_id, files in installed.get(game_path, {}).items()
+        if locked or mod_id in catalog_ids or mod_id.startswith(LOCAL_MOD_PREFIX)
+    }
+    previous = records.pop(mod.mod_id, {})
+    if applied:
+        records[mod.mod_id] = leftovers.record(mod, game_path, conflicts, previous)
+    if locked:
+        # Still recorded, so the next Apply tries again.
+        records.setdefault(mod.mod_id, {}).update({path: item for path, item in previous.items() if Path(path).name in locked})
+    store.set_installed_files(game_path, records)
+    return locked
+
+
+def _settings_lost_by_update(
+    store: PluginStore, mod: ModDefinition, game_path: str, conflicts: list[str], resolution: tuple[int, int],
+) -> list[str] | None:
+    """The INI lines that go back to their defaults when a new version replaces the old one's files.
+
+    None when this is no update, or a file in the way is not the mod's own: then the user decides about the files.
+    """
+    installed = store.load_installed_files().get(game_path, {}).get(mod.mod_id, {})
+    applied = store.load_applied_hashes().get(game_path, {}).get(mod.mod_id)
+    others = [path for path in conflicts if path != mod.ini_file]
+    # Only an archive has a version; the other kinds are an update when their own files differ.
+    is_update = applied != mod.source.sha256 if applied else bool(installed and others)
+    if not is_update:
+        return None
+    # Installs from before 2.6.0 have no list of files. Only an .asi is then surely the mod's own.
+    if not all(
+        leftovers.is_installed(game_path, path, installed) if installed else path.lower().endswith(".asi") for path in others
+    ):
+        return None
+    if mod.ini_file not in conflicts or leftovers.is_installed(game_path, mod.ini_file, installed):
+        return []
+    return changed_settings(mod, Path(game_path) / mod.ini_file, resolution)
+
+
 def _load_applied_hashes(store: PluginStore, warnings: list[str]) -> dict[str, dict[str, str]] | None:
     with errors.collect(warnings, "Mod update checks are skipped"):
         return store.load_applied_hashes()
@@ -211,6 +261,7 @@ def _refresh_games(
     games: list[SupportedGame],
     mods: dict[str, ModDefinition],
     hashes: dict[str, dict[str, str]] | None,
+    installed: InstalledFiles,
     choices: dict[str, dict[str, str]],
     warnings: list[str],
     excluded: frozenset[str] = frozenset(),
@@ -234,7 +285,16 @@ def _refresh_games(
             game.offline_only and key not in included and game.file_status == "not_detected"
         )
         if mod is not None and hashes is not None:
-            changes["update_available"] = _update_available(game, mod, hashes)
+            applied = _applied_hash(game, mod, hashes)
+            current = applied is not None and applied == mod.source.sha256
+            changes["update_available"] = bool(applied and mod.source.sha256) and not current
+            changes["mod_version"] = mod.version
+            changes["mod_authors"] = mod.authors
+            changes["installed_version"] = mod.version if current else ""
+        if mod is not None and not mod.manual and game.game_path and game.files_present:
+            with errors.collect(warnings, f"Could not look for older files of {game.mod_name}"):
+                if _leftovers(mod, game.game_path, installed, mods):
+                    changes["update_available"] = True
         files = mod.files if mod is not None else game.mod_files
         changes["log_files"] = _find_mod_logs(files, game.mod_name, game.game_path, warnings)
         refreshed.append(replace(game, **changes))
@@ -242,7 +302,7 @@ def _refresh_games(
 
 
 CATALOG_REFRESH_INTERVAL = 10.0
-# Offline mode connects nowhere: a ReadMe from an offline pack shows remote images as their text (badges are drawn locally).
+# Offline mode connects nowhere: a Readme from an offline pack shows remote images as their text (badges are drawn locally).
 _REMOTE_IMAGE = re.compile(r"!\[([^\]]*)\]\((?!https://img\.shields\.io/)https?://[^)]*\)")
 # Held while the catalog is fetched. A lock, not a task: the desktop app calls from several threads and event loops.
 _catalog_lock = threading.Lock()
@@ -321,7 +381,7 @@ class Plugin:
         choices = {} if include_all_matches else store.load_matched_games()
         report.supported_games = [
             _with_resolution_mismatch(game)
-            for game in _refresh_games(games, report.mods, hashes, choices, report.warnings, _excluded_keys(settings), _included_keys(settings))
+            for game in _refresh_games(games, report.mods, hashes, store.load_installed_files(), choices, report.warnings, _excluded_keys(settings), _included_keys(settings))
         ]
         if source.warning:
             log.warning("Cached catalog is unusable; using the bundled catalog")
@@ -376,7 +436,7 @@ class Plugin:
         settings = store.load_settings()
         mods = {mod.mod_id: mod for mod in load_active_catalog(store, settings).mods}
         hashes = _load_applied_hashes(store, warnings)
-        games = _refresh_games(games, mods, hashes, store.load_matched_games(), warnings, _excluded_keys(settings), _included_keys(settings))
+        games = _refresh_games(games, mods, hashes, store.load_installed_files(), store.load_matched_games(), warnings, _excluded_keys(settings), _included_keys(settings))
         report["supported_games"] = [game.to_dict() for game in games]
         report["warnings"] = warnings
         return cached
@@ -770,7 +830,8 @@ class Plugin:
         _wait_for_catalog()
         phase = "apply" if applied else "remove"
         log.info("Mod %s started: %s", phase, mod_id)
-        ini_warnings: list[str] = []
+        warnings: list[str] = []
+        lost_settings: list[str] | None = None
         with log.on_error(f"Mod {phase} failed: {mod_id}"):
             mod, path = self._resolve_mod_game(mod_id, game_path, applying=applied)
             store = get_store()
@@ -787,7 +848,7 @@ class Plugin:
                         mod, path,
                         replace_existing_files=replace_existing_files,
                         ini_resolution=resolution,
-                        ini_adjustment_warnings=ini_warnings,
+                        ini_adjustment_warnings=warnings,
                     )
 
                 def refresh_stale_catalog() -> None:
@@ -798,6 +859,10 @@ class Plugin:
 
                 conflicts = retry_once(apply, is_not_found, refresh_stale_catalog)
                 awaiting = bool(conflicts) and replace_existing_files is None
+                lost_settings = _settings_lost_by_update(store, mod, path, conflicts, resolution) if awaiting else None
+                if lost_settings == []:
+                    replace_existing_files = True
+                    conflicts, awaiting = apply(), False
             else:
                 if mod.source.kind == SourceKind.AUTHOR_DOWNLOAD:
                     mod = applied_download(mod, store.author_downloads_dir)
@@ -812,6 +877,10 @@ class Plugin:
                     return {"applied": True, "conflicting_files": [], "warning": str(error)}
                 awaiting = bool(conflicts) and preserve_modified_ini is None
             _record_outcome(store, mod, path, applied, conflicts, awaiting)
+            if not awaiting:
+                with errors.collect(warnings, "Files of older versions could not be cleaned up"):
+                    if locked := _clean_up(store, mod, path, applied, conflicts):
+                        warnings.append(f"Files of an older version are in use: {', '.join(locked)}. Close the game and turn the mod on again.")
             if mod.offline_only and not awaiting:
                 keys = exclusion_key(mod.steam_app_id, path), exclusion_key(CUSTOM_APP_ID, path)
                 store.update_settings(lambda current: _with_included(current, *keys))
@@ -823,13 +892,15 @@ class Plugin:
         result: dict[str, object] = {"applied": applied, "conflicting_files": conflicts}
         if not applied and mod.ini_file in conflicts:
             result["ini_changes"] = modified_ini_settings(mod, path, resolution)
-        if ini_warnings:
-            log.warning("Skipped INI resolution adjustment: %s", mod_id)
+        if lost_settings:
+            result["lost_settings"] = lost_settings
+        for warning in warnings:
+            log.warning("%s: %s", mod_id, warning)
         if not conflicts and platform_hooks.game_running(mod.steam_app_id, Path(path)):
             log.info("Mod %s done while the game runs: %s", phase, mod_id)
-            ini_warnings.append("The game is running: restart it for the change to take effect.")
-        if ini_warnings:
-            result["ini_adjustment_warning"] = " ".join(ini_warnings)
+            warnings.append("The game is running: restart it for the change to take effect.")
+        if warnings:
+            result["ini_adjustment_warning"] = " ".join(warnings)
         return result
 
     async def get_downloads_folder(self) -> str:
@@ -871,10 +942,10 @@ class Plugin:
                 content = fetch_mod_readme(mod)
         except NetworkError as error:
             # Shown in place of the README, so the dialog still opens while offline.
-            return {"title": mod.name, "content": f"**Could not load the ReadMe.**\n\n{error}"}
+            return {"content": f"**Could not load the Readme.**\n\n{error}"}
         if get_store().load_settings().offline_mode:
             content = _REMOTE_IMAGE.sub(r"\1", content)
-        return {"title": mod.name, "content": content}
+        return {"content": content}
 
     @one_change_at_a_time
     def save_mod_ini(
