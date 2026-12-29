@@ -23,22 +23,22 @@ export function EditableValue({
     if (next !== null && next !== value) onCommit(next);
   };
   return (
-    <div style={{ width: "100%" }}>
-      {label && <div style={{ fontSize: "0.85em", opacity: 0.8 }}>{label}</div>}
+    <div style={{ width: "100%", paddingBottom: label ? "8px" : undefined }}>
+      {label && <div style={{ fontSize: "0.85em", opacity: 0.8, marginBottom: "4px" }}>{label}</div>}
       <DialogButton
         disabled={disabled}
         onClick={edit}
         style={{
           width: "100%",
           minWidth: 0,
+          minHeight: "36px",
           padding: "6px 12px",
           textAlign: "left",
           overflowWrap: "anywhere",
           whiteSpace: "pre-wrap",
-          opacity: value ? 1 : 0.6,
         }}
       >
-        {value || (placeholder ?? t("Not set"))}
+        {value || <span style={{ opacity: 0.7 }}>{placeholder ?? t("Not set")}</span>}
       </DialogButton>
     </div>
   );

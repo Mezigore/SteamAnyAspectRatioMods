@@ -16,11 +16,10 @@ import { showErrorModal } from "../../services/modals";
 import { GuideView, guides, type Guide } from "./GuideView";
 import { useManualRefresh } from "../../services/manualRefresh";
 import { CleanupModal } from "../modals/CleanupModal";
-import { APPLIED_BLUE, errorText, formatBytes, formatCatalogUpdate } from "../../services/formatters";
+import { APPLIED_BLUE, errorText, formatBytes, formatCatalogUpdate, NOTE_STYLE, SUMMARY_STYLE } from "../../services/formatters";
 import type { CreditsInfo } from "../../services/types";
 import { t } from "../../i18n";
 
-const EXTERNAL_GRAY = "#9e9e9e";
 const SUPPORTERS = ["Adrenadylan", "SanjiSasuke", "Mike", "woasnoafloaf", "G3dE0nn"];
 
 type ActionState = { busy: boolean; status: string; completions: number };
@@ -46,12 +45,6 @@ const getActionState = () => actionState;
 
 type Author = CreditsInfo["authors"][number];
 
-const Divider = () => (
-  <PanelSectionRow>
-    <div style={{ width: "100%", borderTop: "1px solid rgba(255,255,255,0.25)", margin: "8px 0" }} />
-  </PanelSectionRow>
-);
-
 const APPLIED_STYLE = { color: APPLIED_BLUE, fontWeight: "bold" } as const;
 
 // "https://codeberg.org/Lyall" -> "Codeberg"
@@ -60,11 +53,19 @@ const siteName = (url: string) => {
   return site.charAt(0).toUpperCase() + site.slice(1);
 };
 
-const AppliedCount = ({ applied, total }: { applied: number; total: number }) => {
+const AppliedCount = ({ applied, total, compact = false }: { applied: number; total: number; compact?: boolean }) => {
   const [before, after] = t("{applied} of {total} mods applied", { applied: "\u0000", total }).split("\u0000");
+  // The author row is narrow: numbers only there, the full sentence stays for screen readers and in the author's dialog.
+  if (compact) {
+    return (
+      <span aria-label={`${before}${applied}${after}`}>
+        {applied ? <strong>{applied}</strong> : applied}/{total}
+      </span>
+    );
+  }
   return (
     <span>
-      {before}<span style={applied ? APPLIED_STYLE : undefined}>{applied}</span>{after}
+      {before}{applied ? <strong>{applied}</strong> : applied}{after}
     </span>
   );
 };
@@ -229,8 +230,8 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
       {error && <PanelSectionRow>{error}</PanelSectionRow>}
       {credits && (
         <PanelSectionRow>
-          <div style={{ fontSize: "12px", opacity: 0.7 }}>
-            {t("{mods} mod(s) by {authors} author(s)", { mods: credits.mod_count, authors: credits.authors.length })} -{" "}
+          <div style={{ ...SUMMARY_STYLE, paddingTop: "8px" }}>
+            <div>{t("{mods} mod(s) by {authors} author(s)", { mods: credits.mod_count, authors: credits.authors.length })}</div>
             {pack?.file_count
               ? t("local files: {count}, {size}", { count: pack.file_count, size: formatBytes(pack.size_bytes) })
               : t("no offline pack imported")}
@@ -242,11 +243,10 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
           <div role="status" style={{ fontSize: "12px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{status}</div>
         </PanelSectionRow>
       )}
-      {credits && <Divider />}
       {credits && (
         <PanelSectionRow>
-          <div style={{ fontSize: "13px" }}>
-            {t("Thank you to every author below. Your free, public fixes let us enjoy our games on the screens we love.")} ❤️
+          <div style={{ ...NOTE_STYLE, paddingTop: "8px" }}>
+            {t("Thank you to every author below. Your free, public fixes let us enjoy our games on the screens we love.")}
           </div>
         </PanelSectionRow>
       )}
@@ -260,34 +260,33 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
           <Fragment key={`${author.name}|${author.url}`}>
           {author.external && !authors[index - 1]?.external && (
             <PanelSectionRow>
-              <div style={{ color: EXTERNAL_GRAY }}>
+              <div style={{ paddingTop: "16px" }}>
                 <div style={{ fontWeight: "bold" }}>{t("External Source (untested)")}</div>
-                <div style={{ fontSize: "12px" }}>
+                <div style={NOTE_STYLE}>
                   {t("These mods may not be redistributed, but they are free for anyone to download and use. Please visit the original page for more details.")}
                 </div>
               </div>
             </PanelSectionRow>
           )}
           <PanelSectionRow>
-            <div style={{ width: "100%", marginBottom: "12px" }}>
+            <div style={{ width: "100%", paddingTop: "16px" }}>
               <DialogButton
                 style={{
-                  width: "100%", minWidth: 0, padding: "8px", marginBottom: "4px", whiteSpace: "normal",
-                  ...(author.external ? { color: EXTERNAL_GRAY } : {}),
+                  display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 8px",
+                  width: "100%", minWidth: 0, minHeight: "40px", padding: "8px 10px", whiteSpace: "normal", textAlign: "left",
                 }}
                 onClick={() => showAuthorMods(author, applied)}
               >
-                <div style={{ fontSize: "15px", fontWeight: "bold", overflowWrap: "anywhere" }}>{author.name}</div>
-                <div style={{ fontSize: "12px", opacity: 0.85 }}><AppliedCount applied={applied} total={author.mod_count} /></div>
+                <span style={{ fontSize: "15px", fontWeight: 600, overflowWrap: "anywhere" }}>{author.name}</span>
+                <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} compact /></span>
               </DialogButton>
-              <Focusable flow-children="grid" style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              <Focusable flow-children="grid" style={{ display: "flex", gap: "8px", marginTop: "6px", flexWrap: "wrap" }}>
                 {links.map((link) => (
                   <DialogButton
                     key={link.url}
                     style={{
-                      flex: "1 1 30%", minWidth: "30%", minHeight: 0, height: "26px", padding: "0 4px", fontSize: "12px",
-                      border: "1px solid rgba(255,255,255,0.25)",
-                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                      flex: "1 1 30%", minWidth: 0, minHeight: "34px", padding: "4px", fontSize: "14px",
+                      whiteSpace: "normal", overflowWrap: "anywhere",
                     }}
                     disabled={credits.offline_mode}
                     onClick={() => Navigation.NavigateToExternalWeb(link.url)}
@@ -297,14 +296,9 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
                 ))}
               </Focusable>
               {author.name === "TLin-Y" && (
-                <div
-                  style={{
-                    marginTop: "4px", padding: "6px 8px", fontSize: "12px", textAlign: "center", color: "#9e9e9e",
-                    border: "1px solid rgba(255,255,255,0.25)", borderRadius: "3px",
-                  }}
-                >
+                <div style={{ ...NOTE_STYLE, marginTop: "8px" }}>
                   {t("Special thanks to supporters")}
-                  <div style={{ marginTop: "2px", color: "#dcdedf" }}>{SUPPORTERS.join(" · ")}</div>
+                  <div>{SUPPORTERS.join(" · ")}</div>
                 </div>
               )}
             </div>
@@ -312,17 +306,21 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
           </Fragment>
         );
       })}
-      <Divider />
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy} onClick={importRepositoryZip}>
-          {t("Import offline mods pack")}
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy} onClick={confirmDeleteLocalData}>
-          {t("Delete all local files and caches")}
-        </ButtonItem>
-      </PanelSectionRow>
+      {/* These actions belong after the authors. Don't briefly put them at the top while credits load. */}
+      {(credits || error) && (
+        <>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={importRepositoryZip}>
+              {t("Import offline mods pack")}
+            </ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={confirmDeleteLocalData}>
+              {t("Delete all local files and caches")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
     </PanelSection>
   );
 }

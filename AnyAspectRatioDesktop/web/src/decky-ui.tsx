@@ -46,16 +46,18 @@ type ButtonProps = {
   disabled?: boolean;
   style?: CSSProperties;
   className?: string;
+  "aria-label"?: string;
   "aria-pressed"?: boolean;
 };
 
-export function DialogButton({ children, onClick, disabled, style, className, "aria-pressed": pressed }: ButtonProps) {
+export function DialogButton({ children, onClick, disabled, style, className, "aria-label": label, "aria-pressed": pressed }: ButtonProps) {
   return (
     <button
       type="button"
       className={`aar-button ${className ?? ""}`}
       style={style}
       disabled={disabled}
+      aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
     >
@@ -81,6 +83,7 @@ export function ToggleField({
 }: {
   label?: ReactNode;
   description?: ReactNode;
+  bottomSeparator?: "standard" | "thick" | "none";
   checked: boolean;
   disabled?: boolean;
   onChange?: (checked: boolean) => void;

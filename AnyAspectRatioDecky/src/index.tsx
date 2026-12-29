@@ -9,7 +9,6 @@ import { definePlugin } from "@decky/api";
 import { useState, useEffect, useRef } from "react";
 
 import { PLUGIN_NAME, PLUGIN_VERSION, getLanguagePreference, getOfflineMode, refreshCatalog } from "./services/callables";
-import { HIGHLIGHT_YELLOW } from "./services/formatters";
 import { onLanguageChange, setLanguage, t } from "./i18n";
 import { useRemembered } from "./services/remembered";
 import { manualRefreshShown } from "./services/manualRefresh";
@@ -120,20 +119,6 @@ function Content() {
             ))}
           </Focusable>
         </PanelSectionRow>
-        {checkingCatalog && (
-          <PanelSectionRow>
-            <div role="status" style={{ width: "100%" }}>
-              <div style={{ color: HIGHLIGHT_YELLOW, fontSize: "0.85em" }}>{t("Checking for mod updates...")}</div>
-              <div style={{ height: "6px", marginTop: "4px", borderRadius: "3px", background: "rgba(255,255,255,0.2)", overflow: "hidden" }}>
-                <div style={{
-                  height: "100%", width: "30%", borderRadius: "3px", background: HIGHLIGHT_YELLOW,
-                  animation: "aar-auto-check 1.2s ease-in-out infinite",
-                }} />
-              </div>
-              <style>{"@keyframes aar-auto-check { from { transform: translateX(-100%); } to { transform: translateX(340%); } }"}</style>
-            </div>
-          </PanelSectionRow>
-        )}
         {offlineMode && (
           <PanelSectionRow>
             <div role="status" style={{ fontSize: "0.85em", opacity: 0.85 }}>
@@ -147,7 +132,10 @@ function Content() {
         style={{ display: tab === "games" ? "block" : "none" }}
         {...{ childFocusDisabled: tab !== "games" }}
       >
-        <GamesTab dataRevision={dataRevision} hiddenRevision={hiddenRevision} scanRequest={scanRequest} offlineMode={offlineMode} />
+        <GamesTab
+          dataRevision={dataRevision} hiddenRevision={hiddenRevision} scanRequest={scanRequest}
+          offlineMode={offlineMode} checkingCatalog={checkingCatalog}
+        />
       </Focusable>
       {tab === "mods" && (
         <ModsTab onDataChanged={onDataChanged} />

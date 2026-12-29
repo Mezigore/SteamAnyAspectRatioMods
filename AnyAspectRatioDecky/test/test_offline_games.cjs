@@ -105,18 +105,18 @@ function game(offline) {
 
 test("Shared game title adds Offline without losing New", () => {
   const h = harness();
-  const { GameTitle } = h.load("components/views/GameDetails.tsx");
+  const { GameTitle, gameDescription } = h.load("components/views/GameDetails.tsx");
   const title = GameTitle({ game: { ...game(true), update_available: true } });
-  assert.ok(JSON.stringify(title).includes("(Offline)"));
-  assert.ok(JSON.stringify(title).includes("(New)"));
-  assert.ok(!JSON.stringify(GameTitle({ game: game(false) })).includes("(Offline)"));
+  assert.equal(nodes(title, "strong")[0].props.children, "Elden Ring");
+  assert.ok(JSON.stringify(title).includes("Offline"));
+  assert.ok(JSON.stringify(title).includes("New"));
+  assert.ok(!JSON.stringify(GameTitle({ game: game(false) })).includes("Offline"));
   const tagged = JSON.stringify(GameTitle({
     game: { ...game(false), display_tags: ["4x3-to-16x9-fix", "launcher-1920x1080-high"] },
   }));
-  assert.ok(tagged.includes("(4:3 -> 16:9 Fix)") && tagged.includes("(Launcher 1920x1080 High)"), tagged);
-  const unresolved = GameTitle({ game: game(true), unresolved: true });
-  assert.equal(unresolved.props.style.color, "#9e9e9e");
-  assert.ok(JSON.stringify(unresolved).includes("(.exe)"));
+  assert.ok(tagged.includes("4:3 -> 16:9 fix · Launcher 1920x1080 high"), tagged);
+  const unresolved = gameDescription(game(true), true);
+  assert.ok(JSON.stringify(unresolved).includes("Offline · .exe"));
 });
 
 test("Scan summary counts found supported games instead of scanned apps", () => {
