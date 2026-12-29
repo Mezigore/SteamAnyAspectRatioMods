@@ -304,8 +304,7 @@ html, body {
 .aar-disk-bar > span { display: block; height: 100%; background: var(--accent); }
 .aar-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-/* ReadMe and log views: on the Deck they scroll inside a 60vh box; here the page scrolls and the text uses the window. */
-.aar-content .aar-scroll-pane { max-height: none !important; overflow: visible !important; }
+/* ReadMe and log views: the text uses the window. */
 .aar-content > div > .aar-section:has(.aar-scroll-pane) { max-width: 1000px; }
 .aar-scroll-pane { -webkit-user-select: text; user-select: text; cursor: auto; }
 .aar-readme { line-height: 1.6; }

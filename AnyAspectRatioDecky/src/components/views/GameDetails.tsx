@@ -5,6 +5,7 @@ import { APPLIED_BLUE, NOTE_STYLE } from "../../services/formatters";
 import { isEditableIniLine } from "../../services/modals";
 import { gameName, isFolderGame, type ModLogResult, type SupportedGame } from "../../services/types";
 import { EditableValue } from "./EditableValue";
+import { ScrollText } from "./ScrollText";
 import { t } from "../../i18n";
 
 const GUIDE_STYLE = { color: "#8b929a", fontSize: "0.85em", overflowWrap: "anywhere", whiteSpace: "pre-wrap" } as const;
@@ -100,7 +101,7 @@ export function GameDetails({ game, view, readme, logs, ini, onBack, onIniCommit
       <PanelSectionRow><GameTitle game={game} /></PanelSectionRow>
       {view === "readme" ? (
         <PanelSectionRow>
-          <div className="aar-scroll-pane aar-readme" style={{ maxHeight: "60vh", overflowY: "auto", overflowWrap: "anywhere" }}>
+          <ScrollText><div className="aar-scroll-pane aar-readme" style={{ overflowWrap: "anywhere" }}>
             {readme.loading ? t("Loading ReadMe...") : (
               <>
                 <div style={{ opacity: 0.7, fontSize: "0.85em" }}>
@@ -112,11 +113,11 @@ export function GameDetails({ game, view, readme, logs, ini, onBack, onIniCommit
                 </ReactMarkdown>
               </>
             )}
-          </div>
+          </div></ScrollText>
         </PanelSectionRow>
       ) : view === "log" ? (
         <PanelSectionRow>
-          <div className="aar-scroll-pane" style={{ maxHeight: "60vh", overflowY: "auto", overflowWrap: "anywhere", width: "100%" }}>
+          <ScrollText><div className="aar-scroll-pane" style={{ overflowWrap: "anywhere", width: "100%" }}>
             {logs ? logs.map((entry) => (
               <div key={entry.name}>
                 <strong>{entry.name}</strong>
@@ -130,7 +131,7 @@ export function GameDetails({ game, view, readme, logs, ini, onBack, onIniCommit
                 )}
               </div>
             )) : t("Loading mod log...")}
-          </div>
+          </div></ScrollText>
         </PanelSectionRow>
       ) : (
         <>

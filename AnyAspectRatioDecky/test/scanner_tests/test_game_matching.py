@@ -5,12 +5,12 @@ from unittest.mock import patch
 from support.builders import app_for, archive_source, catalog_mod, mod, shortcuts_vdf, write_zip
 from support.sandbox import GameTest
 
-from scanner.mod_catalog import ModDefinition
+from scanner.mod_catalog import ModDefinition, load_mod_catalog
 from scanner.non_steam_shortcuts import parse_shortcuts, scan_non_steam_shortcuts
 from scanner.steam_library_scanner import InstalledApp, SteamScanReport
 from scanner.supported_game_scanner import SupportedGame, SupportedGameScanReport, match_supported_games
 
-MOD = mod(archive_source(), "fix.dll", "fix.ini", ini_file="fix.ini", executable="game.exe",
+MOD = mod(archive_source(), "fix.dll", "fix.ini", ini_file="fix.ini", executable="mygame.exe",
           wine_dll_overrides=("dinput8=n,b",))
 OTHER_GAME = "123456"
 UNKNOWN_APP = "999999"
@@ -75,8 +75,8 @@ class SteamGameMatchTests(MatchingTest):
         moved = {"install_dir": "different-directory"}
         cases = (  # what: executables present, app changes, mods, matched mod ids, warnings
             ("no executable, only a warning", (), moved, (MOD,), [], 1),
-            ("own executable", ("game.exe",), moved, (MOD,), [MOD.mod_id], 1),
-            ("unknown app with its executable", ("game.exe",), {**moved, "app_id": UNKNOWN_APP}, (MOD,), [MOD.mod_id], 0),
+            ("own executable", ("mygame.exe",), moved, (MOD,), [MOD.mod_id], 1),
+            ("unknown app with its executable", ("mygame.exe",), {**moved, "app_id": UNKNOWN_APP}, (MOD,), [MOD.mod_id], 0),
             ("known app never becomes another game", ("other.exe",), moved, (MOD, other), [], 1),
         )
         for what, executables, changes, mods, expected, warnings in cases:
@@ -120,32 +120,49 @@ class SteamGameMatchTests(MatchingTest):
                                  (game.steam_app_id, game.executable_path, game.game_path, game.executable_found,
                                   game.matched_by_executable))
 
-    def test_ambiguous_matches_ask_the_player_to_choose(self) -> None:
-        nested = replace(MOD, executable="dir/game.exe")
-        cases = (  # what: mods, executables present, scan arguments, matched mod ids
-            ("same file name in two games, Steam", (nested, replace(nested, mod_id="other", steam_app_id=OTHER_GAME,
-                                                                    executable="other/game.exe")),
-             ("dir/game.exe",), {"apps": [self.steam_app(app_id=UNKNOWN_APP, install_dir="different")]}, {MOD.mod_id}),
-            ("same file name in two games, shortcut", (nested, replace(nested, mod_id="other", steam_app_id=OTHER_GAME,
-                                                                       executable="other/game.exe")),
-             ("dir/game.exe",), {"shortcuts": [self.shortcut("dir/game.exe")]}, {MOD.mod_id}),
-            ("known app in another folder shares its executable", (MOD, replace(MOD, mod_id="other", steam_app_id=OTHER_GAME)),
-             ("game.exe",), {"apps": [self.steam_app(install_dir="different-directory")]}, {MOD.mod_id}),
-            ("two games' executables in one folder", (replace(MOD, executable="first.exe"),
-                                                       replace(MOD, mod_id="other", steam_app_id=OTHER_GAME,
-                                                               executable="second.exe")),
-             ("first.exe", "second.exe"), {"apps": [self.steam_app(app_id=UNKNOWN_APP)]}, {MOD.mod_id, "other"}),
+    def test_only_a_real_tie_asks_the_player_to_choose(self) -> None:
+        first = replace(MOD, executable="first.exe")
+        second = replace(MOD, mod_id="other", steam_app_id=OTHER_GAME, executable="second.exe")
+        self.touch("first.exe", "second.exe")
+        games = self.match(first, second, apps=[self.steam_app(app_id=UNKNOWN_APP)]).supported_games
+        self.assertEqual({MOD.mod_id, "other"}, {game.mod_id for game in games})
+        self.assertEqual(1, len({game.ambiguity_group for game in games}))
+        self.assertIsNotNone(games[0].ambiguity_group)
+        self.assertEqual(games[0].ambiguity_group, games[0].to_dict()["ambiguity_group"])
+
+        shared = replace(second, executable="first.exe")
+        (known,) = self.match(first, shared, apps=[self.steam_app(install_dir="different-directory")]).supported_games
+        self.assertEqual((MOD.mod_id, None), (known.mod_id, known.ambiguity_group), "Steam's app id tells the game")
+
+    def test_an_exe_name_that_many_games_use_does_not_make_a_game_supported(self) -> None:
+        mods = load_mod_catalog()
+
+        def found(name: str, *files: str, user_named: str = "") -> set[str]:
+            """What a folder with these files is taken for: an app Steam names, or a shortcut the user named."""
+            self.clear_game()
+            self.touch(*files)
+            app = self.steam_app(app_id=UNKNOWN_APP, name=name, install_dir=name)
+            scan = {"shortcuts": [replace(app, shortcut_executable=str(self.game / files[0]))]} if user_named else {"apps": [app]}
+            return {game.mod_id for game in self.match(*mods, **scan).supported_games}
+
+        for name in ("Zero Escape: The Nonary Games", "Resident Evil", "Some Game"):
+            for exe in ("Launcher.exe", "game.exe", "START.exe", "Launch.exe"):
+                with self.subTest(name=name, exe=exe):
+                    self.assertEqual(set(), found(name, exe))
+                    self.assertEqual(set(), found("Nonary", exe, user_named="yes"))
+        cases = (  # what tells the game: its name, files present, named by the user, the mod
+            ("a demo named after the title", "Resident Evil 5 Demo", ("Launcher.exe",), "", "re5fix"),
+            ("the longer title wins", "AI: THE SOMNIUM FILES - nirvanA Initiative Demo", ("Launcher.exe",), "", "aisomniumfiles2fix"),
+            ("its own exe beside it", "Unknown", ("launcher.exe", "METAL GEAR SOLID2.exe"), "", "metal-gear-solid-2"),
+            ("the mod is already installed", "Unknown", ("Launcher.exe", "RE5Fix.asi"), "", "re5fix"),
+            ("a shortcut with a shorter name", "Shadows of the Damned", ("game.exe",), "yes", "sotdfix"),
+            ("only the INI is left", "DOA5", ("game.exe", "SotDFix.ini"), "yes", "doa5lrfix"),
+            ("a shortcut with the initials", "DOA5", ("game.exe",), "yes", "doa5lrfix"),
+            ("an exe only one game has", "Unknown", ("SO2R.exe",), "", "star-ocean-the-second-story-r"),
         )
-        for what, mods, executables, scan, expected in cases:
+        for what, name, files, user_named, expected in cases:
             with self.subTest(what):
-                self.clear_game()
-                self.touch(*executables)
-                games = self.match(*mods, **scan).supported_games
-                self.assertEqual(expected, {game.mod_id for game in games})
-                groups = {game.ambiguity_group for game in games}
-                self.assertEqual(1, len(groups))
-                self.assertIsNotNone(games[0].ambiguity_group)
-                self.assertEqual(games[0].ambiguity_group, games[0].to_dict()["ambiguity_group"])
+                self.assertEqual({expected}, found(name, *files, user_named=user_named))
 
     def test_fallback_probes_each_file_once_and_only_under_existing_folders(self) -> None:
         found = replace(MOD, executable="missing.exe", executable_alternatives=("found.exe",))
@@ -318,19 +335,12 @@ class ShortcutMatchTests(MatchingTest):
         self.assertEqual([], self.apply(local))
         self.assert_files({WUKONG.files[0]: "mod contents"})
 
-    def test_shared_file_names_ask_the_player_to_choose(self) -> None:
-        cases = (
-            ("two mods share the executable name", (WUKONG, replace(WUKONG, mod_id="other", executable="elsewhere/b1.exe")),
-             {(WUKONG.mod_id, str(self.game))}),
-            ("one mod fits two game roots", (replace(WUKONG, executable_alternatives=("b1.exe",)),),
-             {(WUKONG.mod_id, str(self.game)), (WUKONG.mod_id, str(self.executable.parent))}),
-        )
-        for what, mods, expected in cases:
-            with self.subTest(what):
-                games = self.match(*mods, shortcuts=self.shortcuts(self.executable)).supported_games
-                self.assertEqual(expected, {(game.mod_id, game.game_path) for game in games})
-                self.assertEqual(1, len({game.ambiguity_group for game in games}))
-                self.assertIsNotNone(games[0].ambiguity_group)
+    def test_a_shortcut_that_fits_two_folders_asks_the_player_to_choose(self) -> None:
+        twice = replace(WUKONG, executable_alternatives=("b1.exe",))
+        games = self.match(twice, shortcuts=self.shortcuts(self.executable)).supported_games
+        self.assertEqual({str(self.game), str(self.executable.parent)}, {game.game_path for game in games})
+        self.assertEqual(1, len({game.ambiguity_group for game in games}))
+        self.assertIsNotNone(games[0].ambiguity_group)
 
     def test_elden_ring_launcher_shortcuts_match_only_beside_the_game(self) -> None:
         elden_ring = catalog_mod("elden-ring-ultrawide-fix")

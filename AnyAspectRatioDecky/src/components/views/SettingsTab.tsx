@@ -24,6 +24,7 @@ import {
 import { showErrorModal } from "../../services/modals";
 import { errorText, formatCatalogUpdate } from "../../services/formatters";
 import { PluginUpdateSection } from "./PluginUpdateSection";
+import { ScrollText } from "./ScrollText";
 import { EditableValue } from "./EditableValue";
 import { GameFoldersSection } from "./GameFoldersSection";
 import { ExcludedGamesSection } from "./ExcludedGamesSection";
@@ -222,17 +223,11 @@ export function SettingsTab({ onDataChanged, onHiddenChanged }: { onDataChanged:
               <div style={{ fontSize: "0.8em", opacity: 0.7, overflowWrap: "anywhere" }}>
                 {log.path}
               </div>
-              <pre
-                style={{
-                  maxHeight: "50vh",
-                  overflow: "auto",
-                  fontSize: "0.7em",
-                  whiteSpace: "pre-wrap",
-                  overflowWrap: "anywhere",
-                }}
-              >
-                {log.content || t("The log is empty.")}
-              </pre>
+              <div style={{ maxHeight: "50vh", overflowY: "auto", fontSize: "0.7em" }}>
+                <ScrollText>
+                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{log.content || t("The log is empty.")}</pre>
+                </ScrollText>
+              </div>
             </div>
           }
         />,

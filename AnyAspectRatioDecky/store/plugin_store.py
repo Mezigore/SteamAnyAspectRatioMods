@@ -1,4 +1,6 @@
 import os
+import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -113,6 +115,7 @@ class PluginStore:
         self.matched_games_path = self.data_dir / "matched_games.json"
         self.log_dir = data_dir / "logs"
         self.log_path = self.log_dir / "plugin.log"
+        self._settings_lock = threading.Lock()
 
     def ensure_directories(self) -> None:
         for directory in (self.cache_dir, self.archive_cache_dir, self.log_dir):
@@ -149,6 +152,15 @@ class PluginStore:
 
     def save_settings(self, settings: Settings) -> None:
         text_files.write_json_atomic(self.settings_path, asdict(settings))
+
+    def update_settings(self, change: Callable[[Settings], Settings]) -> Settings:
+        """Apply change to the saved settings in one step, so changes made at the same time are all kept."""
+        with self._settings_lock:
+            current = self.load_settings()
+            changed = change(current)
+            if changed != current:
+                self.save_settings(changed)
+            return changed
 
     def load_applied_hashes(self) -> dict[str, dict[str, str]]:
         if not self.applied_hashes_path.exists():

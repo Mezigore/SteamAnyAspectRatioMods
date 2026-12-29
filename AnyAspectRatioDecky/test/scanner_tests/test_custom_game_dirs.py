@@ -6,7 +6,7 @@ from support.sandbox import GameTest
 from scanner.steam_library_scanner import SteamScanReport
 from scanner.supported_game_scanner import CUSTOM_APP_ID, match_supported_games
 
-MOD = mod(archive_source(), "fix.dll", executable="bin/game.exe")
+MOD = mod(archive_source(), "fix.dll", executable="bin/first.exe")
 OTHER = replace(MOD, mod_id="other-mod", name="Other mod", steam_app_id="456", install_dir="Other Game",
                 executable="other.exe")
 
@@ -17,7 +17,7 @@ class CustomGameFolderTests(GameTest):
 
     def test_a_folder_is_a_game_or_a_folder_of_games(self) -> None:
         library = self.folder("Games")
-        self.write({"bin/game.exe": "", "fix.dll": ""}, self.folder("Games/First"))
+        self.write({"bin/first.exe": "", "fix.dll": ""}, self.folder("Games/First"))
         self.write({"other.exe": ""}, self.folder("Games/Second"))
         self.folder("Games/Empty")
         self.folder("Games/.hidden")
@@ -35,14 +35,14 @@ class CustomGameFolderTests(GameTest):
         self.assertEqual([MOD.mod_id], [game.mod_id for game in self.match(str(library / "First")).supported_games])
 
     def test_folders_steam_already_knows_are_left_to_steam(self) -> None:
-        self.write({"bin/game.exe": "", "other.exe": ""})
+        self.write({"bin/first.exe": "", "other.exe": ""})
         report = self.match(str(self.game.parent), str(self.game), apps=[app_for(MOD, self.game)])
         self.assertEqual([(MOD.steam_app_id, str(self.game))],
                          [(game.steam_app_id, game.game_path) for game in report.supported_games])
 
     def test_a_folder_added_twice_or_nested_is_matched_once(self) -> None:
         library = self.folder("Games")
-        self.write({"bin/game.exe": ""}, self.folder("Games/First"))
+        self.write({"bin/first.exe": ""}, self.folder("Games/First"))
         report = self.match(str(library), str(library / "First"), str(library))
         self.assertEqual([str(library / "First")], [game.game_path for game in report.supported_games])
 

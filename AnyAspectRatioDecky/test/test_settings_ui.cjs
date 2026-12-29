@@ -102,6 +102,7 @@ function createSettingsHarness(updateResult = { updated: ["Game"], unchanged: []
     },
     "./PluginUpdateSection": { PluginUpdateSection: "PluginUpdateSection" },
     "./EditableValue": { EditableValue: "EditableValue" },
+    "./ScrollText": { ScrollText: "ScrollText" },
     "./GameFoldersSection": { GameFoldersSection: "GameFoldersSection" },
     "./ExcludedGamesSection": { ExcludedGamesSection: "ExcludedGamesSection" },
     "../../services/platform": { DESKTOP_ACTIONS: null },

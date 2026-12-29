@@ -1,10 +1,13 @@
 // Walks the plugin's panel on a device with D-pad events and fails on what unit tests cannot see: Steam's real layout.
-// It opens tabs and moves the focus, nothing else.
+// It opens tabs, text pages and dialogs and moves the focus. It changes no setting and no mod.
 //   ssh -N -L 18080:127.0.0.1:8080 deck@<address>
-//   node scripts/gamepad_check.mjs 18080
+//   node scripts/gamepad_check.mjs 18080 [tabs|text]
 const port = Number(process.argv[2] ?? 18080);
+const part = process.argv[3];
 const MAX_PRESSES = 400;
-const UP = 9, DOWN = 10, LEFT = 11, RIGHT = 12;
+const MAX_ROWS = 20;
+const BLANK_END = 60;
+const CANCEL = 2, UP = 9, DOWN = 10, LEFT = 11, RIGHT = 12;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connect(title) {
@@ -42,7 +45,7 @@ function installHelpers() {
     return node.checkVisibility() && box.left < 5 && box.width > 30 && box.width < 70 && box.height > 30 && box.height < 90;
   });
   window.aarCheck = {
-    tabs, rail,
+    tabs, rail, panel,
     visible: () => !!tabs()[0]?.checkVisibility(),
     state() {
       const node = document.querySelector(".gpfocus");
@@ -64,11 +67,18 @@ function installHelpers() {
   };
 }
 
+if (await connect("Screensaver").catch(() => null)) throw new Error("Steam's screensaver is on: press a button on the device first.");
 const steam = await connect("SharedJSContext");
 const pluginLoaded = "window.DFL && window.DeckyPluginLoader?.plugins?.some(({ name }) => name === 'AnyAspectRatio')";
 for (let tries = 0; !await steam(pluginLoaded); tries++) {
   if (tries === 30) throw new Error("Decky has not loaded AnyAspectRatio.");
   await wait(1000);
+}
+const dialogs = await connect("Steam Big Picture Mode");
+const textBox = `[...document.querySelectorAll("div")].find((node) => /vh$/.test(node.style.maxHeight) && node.style.overflowY === "auto")`;
+for (let tries = 0; tries < 3 && await dialogs(`!!${textBox}`); tries++) { // Left open by an interrupted run.
+  await steam(`FocusNavController.DispatchVirtualButtonClick(${CANCEL})`);
+  await wait(800);
 }
 await steam("DFL.Navigation.OpenQuickAccessMenu(DFL.QuickAccessTab.Decky)");
 await wait(1200);
@@ -103,8 +113,10 @@ const walk = async (button, visit) => {
   return current;
 };
 
+await page(`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Back to games")?.click()`);
+await wait(500);
 const problems = new Set();
-for (const [index, name] of (await page("aarCheck.tabs().map((tab) => tab.textContent)")).entries()) {
+for (const [index, name] of part === "text" ? [] : (await page("aarCheck.tabs().map((tab) => tab.textContent)")).entries()) {
   const report = (problem) => problems.add(`${name}: ${problem}`);
   await page(`aarCheck.tabs()[${index}].click()`);
   await wait(2000);
@@ -117,7 +129,7 @@ for (const [index, name] of (await page("aarCheck.tabs().map((tab) => tab.textCo
     if (!focus.visible) report(`the focus is on a hidden control ("${focus.text}")`);
     if (focus.content > focus.width) report(`the content is ${focus.content}px wide in a ${focus.width}px panel`);
     if (focus.scrolled) report(`"${focus.text}" scrolls the panel sideways`);
-    if (!focus.beside) return;
+    if (!focus.beside || rows === MAX_ROWS) return;
     rows++;
     const next = await press(RIGHT);
     if (next.scrolled) report(`"${next.text}" scrolls the panel sideways`);
@@ -126,7 +138,56 @@ for (const [index, name] of (await page("aarCheck.tabs().map((tab) => tab.textCo
     else if (!same(next, focus)) await press(LEFT);
   });
   if (!tabBar) report("the D-pad does not reach the tabs");
-  console.log(`${name}: ${stops} stops, ${rows} rows with several controls`);
+  console.log(`${name}: ${stops} stops, ${rows} rows with several controls tried`);
+}
+
+const buttons = `[...document.querySelectorAll("button")].filter((button) => button.checkVisibility())`;
+const click = async (view, label) => {
+  const found = await view(`(() => {
+    const button = ${buttons}.find((item) => item.textContent.trim().startsWith(${JSON.stringify(label)}));
+    button?.click();
+    return !!button;
+  })()`);
+  await wait(1500);
+  return found;
+};
+// Presses DOWN to the end of a text, or `limit` times in a long one: every step must leave part of the previous screen visible.
+const readThrough = async (label, view, box, limit = MAX_PRESSES) => {
+  const position = () => view(`(({ scrollTop, scrollHeight, clientHeight }) =>
+    ({ top: scrollTop, end: scrollHeight - clientHeight, height: clientHeight }))(${box})`);
+  let before = await position();
+  let steps = 0;
+  for (let still = 0; still < 6 && steps < limit; steps++) {
+    await press(DOWN);
+    await wait(300);
+    const now = await position();
+    if (now.top - before.top > now.height) problems.add(`${label}: one press skips ${Math.round(now.top - before.top)}px of text`);
+    still = now.top === before.top ? still + 1 : 0;
+    before = now;
+  }
+  if (before.top < before.end - BLANK_END && (steps < limit || before.top < before.height)) problems.add(`${label}: the D-pad stops at ${Math.round(before.top)} of ${before.end}px`);
+  console.log(`${label}: ${Math.round(before.top)} of ${before.end}px in ${steps} presses`);
+};
+// The labels are the English ones.
+for (const [tab, label, back] of part === "tabs" ? [] : [[0, "ReadMe", "Back to games"], [0, "Log", "Back to games"], [1, "How to use", "Back"]]) {
+  await page(`aarCheck.tabs()[${tab}].click()`);
+  await wait(1500);
+  if (await click(page, label)) {
+    await enter();
+    await readThrough(label, page, "aarCheck.panel()");
+    await click(page, back);
+  } else console.log(`${label}: no such button here, skipped`);
+}
+for (const [tab, label] of part === "tabs" ? [] : [[1, "TLin-Y"], [2, "View log"]]) {
+  await page(`aarCheck.tabs()[${tab}].click()`);
+  await wait(1500);
+  if (!await click(page, label)) throw new Error(`Button not found: ${label}`);
+  await press(UP);
+  await readThrough(`${label} dialog`, dialogs, textBox, 12);
+  await press(CANCEL);
+  if (await dialogs(`!!${textBox}`)) await wait(700);
+  if (await dialogs(`!!${textBox}`)) throw new Error(`B does not close the ${label} dialog`);
+  for (let tries = 0; tries < 20 && !await page("aarCheck.visible()"); tries++) await wait(500); // Steam rebuilds the panel.
 }
 await page("aarCheck.tabs()[0].click()");
 for (const problem of problems) console.error(`FAIL ${problem}`);

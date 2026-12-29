@@ -3,8 +3,9 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
+from functools import wraps
 from pathlib import Path
 
 import decky
@@ -156,6 +157,15 @@ def _record_outcome(
             store.remove_matched_game(mod.mod_id, game_path)
 
 
+def _log_new_warnings(warnings: Sequence[str]) -> None:
+    """Every opening of the panel scans: write the warnings only when they are not the ones of the scan before."""
+    global _logged_warnings
+    if tuple(warnings) != _logged_warnings:
+        _logged_warnings = tuple(warnings)
+        for warning in warnings:
+            log.warning(warning)
+
+
 def _applied_mod_ids(store: PluginStore) -> frozenset[str]:
     """Mods whose files are all present in some game, per the last scan (Apply/Remove clears it)."""
     cached = store.load_last_scan()
@@ -262,6 +272,33 @@ def _excluded_list(settings: Settings) -> dict[str, object]:
     return {"excluded_games": [list(item) for item in settings.excluded_games]}
 
 
+# Held by every operation that changes a game's files or the plugin's record of them.
+_change_lock = threading.Lock()
+_changes_made = 0
+_logged_warnings: tuple[str, ...] = ()
+
+
+def in_worker(method: Callable) -> Callable:
+    """Run a slow method in a thread: Decky and the panel keep getting answers meanwhile."""
+    @wraps(method)
+    async def run(*args, **kwargs):
+        return await asyncio.to_thread(method, *args, **kwargs)
+    return run
+
+
+def one_change_at_a_time(method: Callable) -> Callable:
+    """in_worker for changes: the next one waits until this one is done."""
+    @wraps(method)
+    def locked(*args, **kwargs):
+        global _changes_made
+        with _change_lock:
+            try:
+                return method(*args, **kwargs)
+            finally:
+                _changes_made += 1
+    return in_worker(locked)
+
+
 class Plugin:
     @staticmethod
     def _scan(*, include_all_matches: bool = False):
@@ -344,7 +381,8 @@ class Plugin:
         report["warnings"] = warnings
         return cached
 
-    async def select_matched_game(self, group: str, mod_id: str, game_path: str) -> dict[str, object]:
+    @one_change_at_a_time
+    def select_matched_game(self, group: str, mod_id: str, game_path: str) -> dict[str, object]:
         report = self._scan(include_all_matches=True)
         if not any(
             game.ambiguity_group == group and game.mod_id == mod_id and game.game_path == game_path
@@ -356,7 +394,8 @@ class Plugin:
         store.clear_last_scan()
         return {"selected": True}
 
-    async def clear_matched_game(self, group: str, mod_id: str, game_path: str) -> dict[str, object]:
+    @one_change_at_a_time
+    def clear_matched_game(self, group: str, mod_id: str, game_path: str) -> dict[str, object]:
         with log.on_error(f"Clearing the game selection failed: {mod_id}"):
             report = self._scan()
             game = next(
@@ -373,7 +412,8 @@ class Plugin:
             store.clear_matched_game(group, mod_id, game_path)
         return {"cleared": True}
 
-    async def get_credits(self) -> dict[str, object]:
+    @in_worker
+    def get_credits(self) -> dict[str, object]:
         store = get_store()
         source = load_active_catalog(store, store.load_settings())
         return {
@@ -399,7 +439,8 @@ class Plugin:
             return f"Could not refresh the online catalog: {error}"
         return None
 
-    async def clear_local_data(self, caches: bool = True, logs: bool = True, downloads: bool = False) -> dict[str, object]:
+    @one_change_at_a_time
+    def clear_local_data(self, caches: bool = True, logs: bool = True, downloads: bool = False) -> dict[str, object]:
         store = get_store()
         with log.on_error("Clearing local data failed"), pack_operation():
             if caches:
@@ -410,7 +451,8 @@ class Plugin:
                 log.clear_files()
         return {}
 
-    async def get_settings(self) -> dict[str, object]:
+    @in_worker
+    def get_settings(self) -> dict[str, object]:
         store = get_store()
         settings = store.load_settings()
         defaults = Settings()
@@ -475,23 +517,20 @@ class Plugin:
 
         with pack_operation():
             previous = store.load_settings()
-            settings = replace(
-                requested,
+            settings = store.update_settings(lambda current: replace(
+                current,
                 catalog_repository_url=unless_default(requested.catalog_repository_url, default_url),
                 catalog_ref=unless_default(requested.catalog_ref, default_ref),
                 catalog_path=unless_default(requested.catalog_path, DEFAULT_CATALOG_PATH),
-                offline_mode=previous.offline_mode,
-                custom_game_dirs=previous.custom_game_dirs,
-                language=previous.language,
-                excluded_games=previous.excluded_games,
-                included_games=previous.included_games,
+                local_archive_dir=requested.local_archive_dir,
+                ini_resolution_width=requested.ini_resolution_width,
+                ini_resolution_height=requested.ini_resolution_height,
                 ini_resolution_update_pending=(
-                    previous.ini_resolution_update_pending
+                    current.ini_resolution_update_pending
                     or (requested.ini_resolution_width, requested.ini_resolution_height)
-                    != (previous.ini_resolution_width, previous.ini_resolution_height)
+                    != (current.ini_resolution_width, current.ini_resolution_height)
                 ),
-            )
-            store.save_settings(settings)
+            ))
             source_changed = previous.source_key() != settings.source_key()
             if source_changed:
                 store.clear_catalog_cache()
@@ -508,26 +547,27 @@ class Plugin:
             if not isinstance(folder, str):
                 raise PluginError("Game folder must be a path")
             folder = validate_custom_game_dir(folder)
-            settings = store.load_settings()
-            if folder in settings.custom_game_dirs:
-                return {"custom_game_dirs": list(settings.custom_game_dirs)}
-            if len(settings.custom_game_dirs) >= MAX_CUSTOM_GAME_DIRS:
-                raise PluginError(f"At most {MAX_CUSTOM_GAME_DIRS} game folders can be added")
-            settings = replace(settings, custom_game_dirs=(*settings.custom_game_dirs, folder))
-            store.save_settings(settings)
+
+            def add(current: Settings) -> Settings:
+                if folder in current.custom_game_dirs:
+                    return current
+                if len(current.custom_game_dirs) >= MAX_CUSTOM_GAME_DIRS:
+                    raise PluginError(f"At most {MAX_CUSTOM_GAME_DIRS} game folders can be added")
+                return replace(current, custom_game_dirs=(*current.custom_game_dirs, folder))
+
+            settings = store.update_settings(add)
             store.clear_last_scan()
         log.info("Game folder added (%d configured)", len(settings.custom_game_dirs))
         return {"custom_game_dirs": list(settings.custom_game_dirs)}
 
     async def remove_custom_game_dir(self, folder: str) -> dict[str, object]:
         store = get_store()
-        settings = store.load_settings()
-        remaining = tuple(item for item in settings.custom_game_dirs if item != folder)
-        if remaining != settings.custom_game_dirs:
-            store.save_settings(replace(settings, custom_game_dirs=remaining))
-            store.clear_last_scan()
-            log.info("Game folder removed (%d configured)", len(remaining))
-        return {"custom_game_dirs": list(remaining)}
+        settings = store.update_settings(lambda current: replace(
+            current, custom_game_dirs=tuple(item for item in current.custom_game_dirs if item != folder),
+        ))
+        store.clear_last_scan()
+        log.info("Game folder removed (%d configured)", len(settings.custom_game_dirs))
+        return {"custom_game_dirs": list(settings.custom_game_dirs)}
 
     async def exclude_game(self, steam_app_id: str, game_path: str, name: str) -> dict[str, object]:
         store = get_store()
@@ -535,15 +575,17 @@ class Plugin:
             if not all(isinstance(value, str) for value in (steam_app_id, game_path, name)) or not steam_app_id:
                 raise PluginError("The game to exclude is not valid")
             key = exclusion_key(steam_app_id, game_path)
-            settings = store.load_settings()
-            if key in settings.included_games:
-                settings = replace(settings, included_games=tuple(item for item in settings.included_games if item != key))
-                store.save_settings(settings)
-            if key not in _excluded_keys(settings):
-                if len(settings.excluded_games) >= MAX_EXCLUDED_GAMES:
+
+            def exclude(current: Settings) -> Settings:
+                current = replace(current, included_games=tuple(item for item in current.included_games if item != key))
+                if key in _excluded_keys(current):
+                    return current
+                if len(current.excluded_games) >= MAX_EXCLUDED_GAMES:
                     raise PluginError(f"At most {MAX_EXCLUDED_GAMES} games can be excluded")
-                settings = replace(settings, excluded_games=(*settings.excluded_games, (key, name.strip()[:200] or game_path or steam_app_id)))
-                store.save_settings(settings)
+                entry = (key, name.strip()[:200] or game_path or steam_app_id)
+                return replace(current, excluded_games=(*current.excluded_games, entry))
+
+            settings = store.update_settings(exclude)
         log.info("Game excluded (%d excluded)", len(settings.excluded_games))
         return _excluded_list(settings)
 
@@ -552,13 +594,10 @@ class Plugin:
         with log.on_error("Including a game failed"):
             if not isinstance(key, str) or not key or len(key) > 4096:
                 raise PluginError("The game to include is not valid")
-            settings = store.load_settings()
-            remaining = tuple(item for item in settings.excluded_games if item[0] != key)
-            changed = _with_included(replace(settings, excluded_games=remaining), key)
-            if changed != settings:
-                settings = changed
-                store.save_settings(settings)
-                log.info("Game included again (%d excluded)", len(remaining))
+            settings = store.update_settings(lambda current: _with_included(
+                replace(current, excluded_games=tuple(item for item in current.excluded_games if item[0] != key)), key,
+            ))
+        log.info("Game included again (%d excluded)", len(settings.excluded_games))
         return _excluded_list(settings)
 
     async def get_offline_mode(self) -> bool:
@@ -571,7 +610,7 @@ class Plugin:
         if not Validator.Settings.language(language):
             raise PluginError(f"Unsupported language: {language}")
         store = get_store()
-        store.save_settings(replace(store.load_settings(), language=language))
+        store.update_settings(lambda current: replace(current, language=language))
         log.info("Language set to %s", language or "automatic")
         return language
 
@@ -588,13 +627,14 @@ class Plugin:
 
     async def set_offline_mode(self, enabled: bool) -> dict[str, object]:
         store = get_store()
-        store.save_settings(replace(store.load_settings(), offline_mode=bool(enabled)))
+        store.update_settings(lambda current: replace(current, offline_mode=bool(enabled)))
         set_offline_mode(bool(enabled))
         log.info("Offline mode %s", "on" if enabled else "off")
         warning = None if enabled else await self._refresh_online_catalog(store)
         return {"offline_mode": bool(enabled), "warning": warning}
 
-    async def update_dependencies(self) -> dict[str, object]:
+    @one_change_at_a_time
+    def update_dependencies(self) -> dict[str, object]:
         store = get_store()
         settings = store.load_settings()
         log.info("Catalog update started")
@@ -610,13 +650,12 @@ class Plugin:
 
     async def scan_supported_games(self) -> dict[str, object]:
         await self._catalog_settled()
+        changes_before = _changes_made
         log.info("Scan started")
         with log.on_error("Scan failed"):
             # In a thread, so the page can read the log for progress meanwhile.
             report = await asyncio.to_thread(self._scan)
-        for warning in report.warnings:
-            if warning.startswith("Steam library is unavailable:"):
-                log.warning(warning)
+        _log_new_warnings(report.warnings)
         log.info(
             "Scan completed: %s libraries, %s apps, %s supported",
             report.steam_scan.libraries_scanned,
@@ -624,13 +663,15 @@ class Plugin:
             len(report.supported_games),
         )
         result = report.to_dict()
-        try:
-            get_store().save_last_scan(result)
-        except OSError:
-            log.warning("Could not save the scan result")
+        if _changes_made == changes_before and not _change_lock.locked():  # Otherwise this scan may have seen files from before the change.
+            try:
+                get_store().save_last_scan(result)
+            except OSError:
+                log.warning("Could not save the scan result")
         return result
 
-    async def update_current_resolution(self) -> dict[str, object]:
+    @one_change_at_a_time
+    def update_current_resolution(self) -> dict[str, object]:
         log.info("Resolution update started")
         with log.on_error("Resolution update failed"):
             report = self._scan()
@@ -659,15 +700,13 @@ class Plugin:
         with pack_operation():
             updated, unchanged, failures = self._update_ini_resolutions(candidates, report, settings, skipped)
             store = get_store()
-            latest = store.load_settings()
-            if (
-                not failures
-                and latest.ini_resolution_update_pending
-                and (latest.ini_resolution_width, latest.ini_resolution_height)
-                == (settings.ini_resolution_width, settings.ini_resolution_height)
-            ):
-                latest = replace(latest, ini_resolution_update_pending=False)
-                store.save_settings(latest)
+
+            def finish(current: Settings) -> Settings:
+                same_size = (current.ini_resolution_width, current.ini_resolution_height) == (
+                    settings.ini_resolution_width, settings.ini_resolution_height)
+                return current if failures or not same_size else replace(current, ini_resolution_update_pending=False)
+
+            latest = store.update_settings(finish)
         log.info(
             "Resolution update completed: %d updated, %d unchanged, %d skipped, %d failed",
             len(updated), len(unchanged), len(skipped), len(failures),
@@ -714,7 +753,8 @@ class Plugin:
                 unchanged.append(game.app_name)
         return updated, unchanged, failures
 
-    async def set_mod_applied(
+    @one_change_at_a_time
+    def set_mod_applied(
         self,
         mod_id: str,
         game_path: str,
@@ -727,7 +767,7 @@ class Plugin:
         Conflicting files are returned for confirmation first; the UI calls again with
         replace_existing_files (apply) or preserve_modified_ini (remove) set.
         """
-        await self._catalog_settled()
+        _wait_for_catalog()
         phase = "apply" if applied else "remove"
         log.info("Mod %s started: %s", phase, mod_id)
         ini_warnings: list[str] = []
@@ -773,10 +813,8 @@ class Plugin:
                 awaiting = bool(conflicts) and preserve_modified_ini is None
             _record_outcome(store, mod, path, applied, conflicts, awaiting)
             if mod.offline_only and not awaiting:
-                settings = store.load_settings()
-                chosen = _with_included(settings, exclusion_key(mod.steam_app_id, path), exclusion_key(CUSTOM_APP_ID, path))
-                if chosen != settings:
-                    store.save_settings(chosen)
+                keys = exclusion_key(mod.steam_app_id, path), exclusion_key(CUSTOM_APP_ID, path)
+                store.update_settings(lambda current: _with_included(current, *keys))
 
         if awaiting:
             log.info("Mod %s waits for confirmation (%d files differ): %s", phase, len(conflicts), mod_id)
@@ -797,7 +835,8 @@ class Plugin:
     async def get_downloads_folder(self) -> str:
         return str(_user_downloads_folder())
 
-    async def import_author_download(self, mod_id: str, archive_path: str) -> dict[str, object]:
+    @one_change_at_a_time
+    def import_author_download(self, mod_id: str, archive_path: str) -> dict[str, object]:
         with log.on_error(f"Choosing the download failed: {mod_id}"):
             mod = self._get_mod_definition(mod_id)
             if mod.source.kind != SourceKind.AUTHOR_DOWNLOAD:
@@ -805,24 +844,27 @@ class Plugin:
             if not isinstance(archive_path, str) or not archive_path:
                 raise PluginError("Choose a zip file")
             store = get_store()
-            await asyncio.to_thread(import_download, mod, Path(archive_path), store.author_downloads_dir)
+            import_download(mod, Path(archive_path), store.author_downloads_dir)
             store.clear_last_scan()
         log.info("Author download chosen: %s", mod_id)
         return {}
 
-    async def get_mod_ini(self, mod_id: str, game_path: str) -> dict[str, object]:
+    @in_worker
+    def get_mod_ini(self, mod_id: str, game_path: str) -> dict[str, object]:
         with log.on_error(f"Reading mod INI failed: {mod_id}"):
             mod, installed_game_path = self._resolve_mod_game(mod_id, game_path)
             content, exists = read_mod_ini(mod, installed_game_path)
         return {"ini_file": mod.ini_file, "content": content, "exists": exists}
 
-    async def get_mod_log(self, mod_id: str, game_path: str, name: str) -> dict[str, object]:
+    @in_worker
+    def get_mod_log(self, mod_id: str, game_path: str, name: str) -> dict[str, object]:
         with log.on_error(f"Reading mod log failed: {mod_id}"):
             mod, installed_game_path = self._resolve_mod_game(mod_id, game_path)
             content, truncated = read_mod_log(mod, installed_game_path, name)
         return {"name": name, "content": content, "truncated": truncated}
 
-    async def get_mod_readme(self, mod_id: str) -> dict[str, str]:
+    @in_worker
+    def get_mod_readme(self, mod_id: str) -> dict[str, str]:
         mod = self._get_mod_definition(mod_id)
         try:
             with log.on_error(f"Reading mod README failed: {mod_id}"):
@@ -834,7 +876,8 @@ class Plugin:
             content = _REMOTE_IMAGE.sub(r"\1", content)
         return {"title": mod.name, "content": content}
 
-    async def save_mod_ini(
+    @one_change_at_a_time
+    def save_mod_ini(
         self, mod_id: str, game_path: str, content: str, expected_content: str | None = None,
     ) -> dict[str, object]:
         with log.on_error(f"Saving mod INI failed: {mod_id}"):

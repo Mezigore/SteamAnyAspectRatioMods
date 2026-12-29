@@ -1,4 +1,4 @@
-import {
+import { forwardRef,
   cloneElement,
   isValidElement,
   useEffect,
@@ -34,11 +34,9 @@ export function PanelSectionRow({ children }: { children?: ReactNode }) {
 }
 
 /** Steam's gamepad focus container; the browser handles focus here, so a plain div is enough. */
-export function Focusable({ children, style, className }: {
+export const Focusable = forwardRef<HTMLDivElement, {
   children?: ReactNode; style?: CSSProperties; className?: string; "flow-children"?: string;
-}) {
-  return <div className={className} style={style}>{children}</div>;
-}
+}>(({ children, style, className }, ref) => <div ref={ref} className={className} style={style}>{children}</div>);
 
 type ButtonProps = {
   children?: ReactNode;

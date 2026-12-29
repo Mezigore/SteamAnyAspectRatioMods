@@ -30,7 +30,8 @@ const responses = {
   get_credits: {
     mod_count: 2, offline_mode: false, pack: { file_count: 0, size_bytes: 0 },
     authors: [{
-      name: "Author", mod_count: 2, applied_count: 1, mods: [], url: "https://github.com/author",
+      name: "Author", mod_count: 2, applied_count: 1, url: "https://github.com/author",
+      mods: [{ id: "a", name: "First", applied: true }, { id: "b", name: "Second", applied: false }],
       support: ["Mods", "Ko-fi", "Patreon", "PayPal"].map((label) => ({ label, url: `https://example.com/${label}` })),
     }],
   },
@@ -38,11 +39,14 @@ const responses = {
     settings, defaults: settings, catalog: { origin: "bundled", mod_count: 2, fetched_at: null, warning: null },
     local_archives: { count: 0, warnings: [] }, paths: { data_dir: "", log_file: "" },
   },
-  get_offline_mode: false, get_language: "", get_disk_usage: 1, refresh_catalog: {}, get_log: { content: "" },
+  get_offline_mode: false, get_language: "", get_disk_usage: 1, refresh_catalog: {}, get_log: { path: "/log", content: "one\ntwo\nthree\nfour\nfive\nsix\nseven" },
+  get_mod_readme: { title: "ReadMe", content: "ReadMe text" }, get_mod_log: { name: "Fix.log", content: "Log text", truncated: false },
+  get_mod_ini: { content: "[Resolution]\r\nWidth = 1280", exists: true },
 };
 
 async function openPanel() {
   const store = new Map();
+  let dialog;
   let scope;
   let effects = [];
   const slot = (initial) => {
@@ -71,7 +75,7 @@ async function openPanel() {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "react-markdown": { __esModule: true, default: "ReactMarkdown" },
-    "@decky/ui": new Proxy({ staticClasses: {} }, { get: (own, name) => own[name] ?? name }),
+    "@decky/ui": new Proxy({ staticClasses: {}, showModal: (node) => { dialog = node; } }, { get: (own, name) => own[name] ?? name }),
     "@decky/api": {
       callable: (name) => async () => {
         if (name === "scan_supported_games") return responses.get_cached_scan.report;
@@ -120,8 +124,13 @@ async function openPanel() {
     }
     return tree;
   };
+  const press = async (label) => {
+    all(await render(), (node) => isControl(node) && text(node).startsWith(label))[0].props.onClick();
+    return render();
+  };
   return {
-    render,
+    press,
+    dialog: () => (dialog ? expand([dialog.props.strDescription, dialog.props.children], "dialog") : null),
     async open(tab) {
       all(await render(), (node) => "aria-pressed" in node.props).find((node) => text(node) === tab).props.onClick();
       return render();
@@ -167,6 +176,37 @@ for (const tab of ["Games", "Mods", "Settings"]) {
       assert.ok(!Object.keys(button.props.style ?? {}).some((key) => key.startsWith("background")),
         `a background hides Steam's focus highlight: ${text(button)}`);
     }
+  });
+}
+
+const LONG_TEXTS = [
+  ["ReadMe", "Games", "ReadMe text"], ["Log", "Games", "Log text"], ["How to use", "Mods", "Turn on a mod"],
+  ["Author", "Mods", "Second"], ["View log", "Settings", "seven"],
+];
+for (const [label, tab, content] of LONG_TEXTS) {
+  test(`${label}: the D-pad scrolls the text step by step`, async () => {
+    const panel = await openPanel();
+    await panel.open(tab);
+    const page = [await panel.press(label), panel.dialog()];
+    const [scroller, ...others] = all(page, (node) => node.props.focusable === true);
+    assert.equal(others.length, 0);
+    assert.ok(text(scroller).includes(content), "the text itself takes the focus");
+
+    const moves = [];
+    const place = (top, height) => ({ getBoundingClientRect: () => ({ top, bottom: top + height }) });
+    const box = { ...place(0, 400), scrollHeight: 1000, clientHeight: 400, scrollBy: ({ top }) => moves.push(top) };
+    globalThis.getComputedStyle = () => ({ overflowY: "auto" });
+    const show = (top) => { scroller.props.ref.current = { ...place(top, 1000), parentElement: box, offsetHeight: 1000 }; };
+    show(0);
+    assert.deepEqual([scroller.props.onMoveUp(), scroller.props.onMoveDown()], [false, true]);
+    show(-500);
+    assert.deepEqual([scroller.props.onMoveUp(), scroller.props.onMoveDown()], [true, true]);
+    show(-600);
+    assert.equal(scroller.props.onMoveDown(), false, "at the end the focus may move on");
+    assert.deepEqual(moves, [200, -200, 100]);
+
+    scroller.props.ref.current = { ...place(-500, 0), parentElement: box, offsetHeight: 0 };
+    assert.deepEqual([scroller.props.onMoveUp(), scroller.props.onMoveDown()], [false, false], "a hidden text keeps the focus");
   });
 }
 

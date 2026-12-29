@@ -1,6 +1,6 @@
 import threading
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from support.builders import app_for, catalog_mod
@@ -25,6 +25,22 @@ class ResolutionTests(PluginTest):
 
     def reminded(self) -> bool:
         return self.store.load_settings().ini_resolution_update_pending
+
+    def test_scan_warnings_are_logged_once_until_they_change(self) -> None:
+        report = self.installed()
+        report.warnings.clear()
+
+        def logged(*warnings: str) -> list[str]:
+            report.warnings[:] = warnings
+            with patch.object(self.main.Plugin, "_scan", return_value=report), self.assertLogs(LOGGER_NAME, level="INFO") as logs:
+                self.call("scan_supported_games")
+            return [record.getMessage() for record in logs.records if record.levelname == "WARNING"]
+
+        self.assertEqual(["No Brotato.exe", "No SD card"], logged("No Brotato.exe", "No SD card"))
+        self.assertEqual([], logged("No Brotato.exe", "No SD card"))
+        self.assertEqual(["No Brotato.exe"], logged("No Brotato.exe"))
+        self.assertEqual([], logged())
+        self.assertEqual(["No Brotato.exe"], logged("No Brotato.exe"))
 
     def test_saving_a_new_resolution_sets_the_update_reminder(self) -> None:
         self.store.save_settings(Settings(offline_mode=True))

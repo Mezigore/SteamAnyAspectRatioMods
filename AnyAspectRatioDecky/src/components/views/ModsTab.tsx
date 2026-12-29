@@ -14,6 +14,7 @@ import type { FileSelectionType } from "@decky/api";
 import { getCredits, importOfflinePack, clearLocalData, updateDependencies, DEFAULT_PICKER_DIRECTORY } from "../../services/callables";
 import { showErrorModal } from "../../services/modals";
 import { GuideView, guides, type Guide } from "./GuideView";
+import { ScrollText } from "./ScrollText";
 import { useManualRefresh } from "../../services/manualRefresh";
 import { CleanupModal } from "../modals/CleanupModal";
 import { APPLIED_BLUE, errorText, formatBytes, formatCatalogUpdate, NOTE_STYLE, SUMMARY_STYLE } from "../../services/formatters";
@@ -74,7 +75,7 @@ const showAuthorMods = (author: Author, applied: number) =>
   showModal(
     <ConfirmModal strTitle={author.name} strOKButtonText={t("Close")} bAlertDialog>
       <div style={{ marginBottom: "8px" }}><AppliedCount applied={applied} total={author.mod_count} /></div>
-      <div className="aar-scroll-pane" style={{ maxHeight: "60vh", overflowY: "auto" }}>
+      <div className="aar-scroll-pane" style={{ maxHeight: "60vh", overflowY: "auto" }}><ScrollText>
         {author.mods.map((mod, index) => (
           <div
             key={mod.id}
@@ -88,7 +89,7 @@ const showAuthorMods = (author: Author, applied: number) =>
             <span>{mod.name}</span>
           </div>
         ))}
-      </div>
+      </ScrollText></div>
     </ConfirmModal>,
   );
 
@@ -133,7 +134,7 @@ function GuidePage({ guide, onOpen, onBack }: { guide: Guide; onOpen: (guide: Gu
         </Focusable>
       </PanelSectionRow>
       <PanelSectionRow>
-        <GuideView guide={guide} />
+        <ScrollText><GuideView guide={guide} /></ScrollText>
       </PanelSectionRow>
     </>
   );

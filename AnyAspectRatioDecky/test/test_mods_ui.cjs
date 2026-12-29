@@ -64,6 +64,7 @@ function createHarness(offline = false) {
     "../../services/modals": { showErrorModal: (...args) => errors.push(args) },
     "../../services/formatters": formatters,
     "../modals/CleanupModal": { CleanupModal: "CleanupModal" },
+    "./ScrollText": { ScrollText: "ScrollText" },
     "./GuideView": {
       GuideView: "GuideView",
       guides: () => [{ id: "decky", title: "Steam Deck plugin", blocks: [] }, { id: "manual", title: "Manual install", blocks: [] }],
