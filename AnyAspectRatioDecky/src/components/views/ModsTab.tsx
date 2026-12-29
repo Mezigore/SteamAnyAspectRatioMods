@@ -270,7 +270,7 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
                 onClick={() => showAuthorMods(author, applied)}
               >
                 <span style={{ fontSize: "15px", fontWeight: 600, overflowWrap: "anywhere" }}>{author.name}</span>
-                {applied > 0 && <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} /></span>}
+                <span style={SUMMARY_STYLE}><AppliedCount applied={applied} total={author.mod_count} /></span>
               </DialogButton>
               <Focusable flow-children="horizontal" style={{ display: "flex", gap: "8px", marginTop: "6px", flexWrap: "wrap" }}>
                 {links.map((link) => (
@@ -298,16 +298,21 @@ export function ModsTab({ onDataChanged }: { onDataChanged: () => void }) {
           </Fragment>
         );
       })}
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy} onClick={importRepositoryZip}>
-          {t("Import offline mods pack")}
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy} onClick={confirmDeleteLocalData}>
-          {t("Delete all local files and caches")}
-        </ButtonItem>
-      </PanelSectionRow>
+      {/* These actions belong after the authors. Don't briefly put them at the top while credits load. */}
+      {(credits || error) && (
+        <>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={importRepositoryZip}>
+              {t("Import offline mods pack")}
+            </ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={confirmDeleteLocalData}>
+              {t("Delete all local files and caches")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
     </PanelSection>
   );
 }

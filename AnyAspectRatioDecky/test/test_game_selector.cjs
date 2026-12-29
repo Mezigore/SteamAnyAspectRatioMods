@@ -511,6 +511,35 @@ test("a catalog or settings change alone neither rescans nor asks for a scan; th
   render.unmount();
 });
 
+test("opening waits for the cache and keeps the newest result when the scan overlaps it", async () => {
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const report = { steam_scan: { apps_scanned: 0, libraries_scanned: 1 }, catalogued_mods: 0, supported_games: [] };
+  const empty = renderGames(undefined, { runEffects: true, handlers: { get_cached_scan: async () => null } });
+  assert.equal(empty(), null);
+  await tick();
+  assert.ok(JSON.stringify(empty()).includes("Steam libraries have not been scanned."));
+  empty.unmount();
+
+  for (const cacheFirst of [true, false]) {
+    let loadCache, finishScan;
+    const render = renderGames(undefined, { runEffects: true, manualRefresh: false, handlers: {
+      get_cached_scan: () => new Promise((resolve) => { loadCache = () => resolve({
+        report: { ...report, warnings: ["Saved scan"] }, scanned_at: "2026-12-22T00:00:00Z",
+      }); }),
+      scan_supported_games: () => new Promise((resolve) => { finishScan = () => resolve({ ...report, warnings: ["New scan"] }); }),
+    } });
+    const open = () => render(0, 0, 1);
+    assert.equal(open(), null);
+    if (cacheFirst) loadCache(); else finishScan();
+    await tick();
+    assert.ok(JSON.stringify(open()).includes(cacheFirst ? "Saved scan" : "New scan"));
+    if (cacheFirst) finishScan(); else loadCache();
+    await tick();
+    assert.ok(JSON.stringify(open()).includes("New scan"));
+    render.unmount();
+  }
+});
+
 test("a requested scan keeps the list on screen and shows its progress", async () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
   const game = {
@@ -527,12 +556,12 @@ test("a requested scan keeps the list on screen and shows its progress", async (
   render(0, 0, 0);
   await tick();
   assert.equal(render.calls.filter((call) => call.name === "scan_supported_games").length, 0);
-  render(0, 0, 1);
+  const rows = findElements(render(0, 0, 1), "PanelSectionRow").length;
   await tick();
   let tree = render(0, 0, 1);
   assert.ok(JSON.stringify(tree).includes("Dead Cells"));
-  assert.equal(findElements(tree, "div").filter((node) => node.props.role === "status"
-    && JSON.stringify(node.props.children).includes("Scanning Steam libraries...")).length, 1);
+  assert.equal(findElements(tree, "PanelSectionRow").length, rows);
+  assert.ok(findElements(tree, "svg").some((node) => node.props["aria-label"] === "Scanning Steam libraries..."));
   finish();
   await tick();
   tree = render(0, 0, 1);
