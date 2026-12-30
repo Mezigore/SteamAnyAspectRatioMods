@@ -30,7 +30,9 @@ Special thanks to everyone below for supporting these open-source fixes:
 
 ## About this collection
 
-This is a solo project. Each fix is made and tested for the Steam version of one specific game. Other versions (Epic, GOG, Game Pass, ...) are untested and may not be supported. My goal is fully automated fixes: an ASI loader and an ASI mod that work as soon as you extract them, with no extra .exe tools or complex steps.
+This is a casual solo side project, and I'll be dropping updates whenever I get time.
+
+Each fix is made and tested for the Steam version of one specific game. Other versions (Epic, GOG, Game Pass, ...) are untested and may not be supported. My goal is fully automated fixes: an ASI loader and an ASI mod that work as soon as you extract them, with no extra .exe tools or complex steps.
 
 Huge thanks to [Cheat Engine](https://github.com/cheat-engine/cheat-engine/): about 90% of the games here were investigated with it. I use LLMs to track down values in memory dumps, analyse logs, and save time by scripting repeated tests and running them on several platforms in parallel. The main work of finding each fix, writing the code draft and testing it is done by me.
 

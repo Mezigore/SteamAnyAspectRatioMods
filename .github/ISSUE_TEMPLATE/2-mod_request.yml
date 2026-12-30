@@ -2,6 +2,10 @@ name: Mod request
 description: Ask for a mod for a game that is not supported yet.
 labels: ["mod request"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This is my side project, so I work on requests when I have free time. I often start with games in my Steam library. If I don't own the game, the request usually has to wait for a sale.
   - type: input
     id: store
     attributes:
