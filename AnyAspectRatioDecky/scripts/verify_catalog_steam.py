@@ -45,9 +45,11 @@ def windows_launches(appinfo: dict) -> list[str]:
 
 def native_launches(appinfo: dict) -> list[str]:
     """Launch executables Steam runs natively on Linux or macOS (an .exe there still goes through Proton/Wine)."""
+    released = appinfo.get("common", {}).get("oslist") or "linux,macos"  # a launch entry can exist before its build
+    systems = [system for system in ("linux", "macos") if system in released]
     return list(dict.fromkeys(
         exe for oslist, exe in _launches(appinfo)
-        if ("linux" in oslist or "macos" in oslist) and not exe.lower().endswith(".exe")
+        if any(system in oslist for system in systems) and not exe.lower().endswith(".exe")
     ))
 
 

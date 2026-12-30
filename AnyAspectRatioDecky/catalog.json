@@ -21,6 +21,22 @@
   ],
   "mods": [
     {
+      "id": "1000xresist",
+      "name": "1000xRESIST - Custom Aspect Ratio",
+      "steam_app_id": "1675830",
+      "install_dir": "1000xRESIST",
+      "executable": "1000xRESIST.exe",
+      "source": {
+        "kind": "archive",
+        "path": "1000xRESIST/1000xRESIST-v1.0.0.zip",
+        "sha256": "02a9279c1c2dea12582d6f490fde4bc5bf1343a1ea0de3e2c1c820073fa17cc5"
+      },
+      "files": ["winhttp.dll", "1000xRESIST_ARFix.asi", "1000xRESIST_ARFix.ini"],
+      "ini_file": "1000xRESIST_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["winhttp=n,b"]
+    },
+    {
       "id": "absolumfix",
       "name": "Absolum - Custom Aspect Ratio",
       "steam_app_id": "1904480",
