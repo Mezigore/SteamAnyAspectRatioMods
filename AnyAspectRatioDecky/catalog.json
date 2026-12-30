@@ -5617,8 +5617,8 @@
       "executable": "Bin32/bio4.exe",
       "source": {
         "kind": "archive",
-        "path": "Resident Evil 4 2005/Resident-Evil-4-2005-v1.0.1.zip",
-        "sha256": "2f0c959c6c03e88c7dc49cb7e3152d4ccd641ef8452851c055a3a19873105d28",
+        "path": "Resident Evil 4 2005/Resident-Evil-4-2005-v1.0.2.zip",
+        "sha256": "5c5e03db1b9b7a2c56a0e7f20bb689e445fac2aa6d2c0b0034994088db81f9d3",
         "destination": "Bin32"
       },
       "files": ["Bin32/dinput8.dll", "Bin32/RE4_2005_ARFix.asi", "Bin32/RE4_2005_ARFix.ini"],

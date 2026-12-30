@@ -108,6 +108,12 @@ namespace
             return target;
         }
 
+        bool InGame(const std::uint8_t* at)
+        {
+            auto text = Text();
+            return at >= text.data() && at < text.data() + text.size();
+        }
+
         std::vector<std::uint8_t*> X87Reads(const void* from)
         {
             std::vector<std::uint8_t*> operands;
@@ -127,6 +133,12 @@ namespace
             *reinterpret_cast<const void**>(operand) = to;
             VirtualProtect(operand, 4, old, &old);
         }
+
+        void SetCallTarget(std::uint8_t* call, const std::uint8_t* target)
+        {
+            Redirect(call + 1, reinterpret_cast<const void*>(target - (call + 5)));
+            FlushInstructionCache(GetCurrentProcess(), call, 5);
+        }
     }
 
     namespace Screen
@@ -145,10 +157,11 @@ namespace
 
         bool Find()
         {
-            auto site = Code::FindOne("Screen size", "A3 ?? ?? ?? ?? 89 0D ?? ?? ?? ?? 5E 5B 8B E5 5D C3");
+            auto site = Code::FindOne("Screen size", "89 0D ?? ?? ?? ?? 5E 5B 8B E5 5D C3");
             if (!site) return false;
-            width = Code::Operand<int>(site + 1);
-            height = Code::Operand<int>(site + 7);
+            const auto widthStore = site - 5;
+            height = Code::Operand<int>(site + 2);
+            width = *widthStore == 0xA3 ? Code::Operand<int>(widthStore + 1) : height + 1;
             return true;
         }
     }
@@ -407,15 +420,18 @@ namespace
                 "E8 ?? ?? ?? ?? 8D 45 ?? 6A 01 50 E8 ?? ?? ?? ?? 8D 4D ?? 51 8D 55 ?? 52 8D 45 ?? 50 56 E8 ?? ?? ?? ?? 8B 4D ?? 33 CD",
             };
             std::uint8_t* target = nullptr;
+            std::vector<std::uint8_t*> callsToOtherMods;
             for (auto pattern : patterns)
                 for (auto site : Code::FindAll(pattern)) {
+                    sites.push_back(reinterpret_cast<uintptr_t>(site + 5));
                     auto t = Code::CallTarget(site);
+                    if (!Code::InGame(t)) { callsToOtherMods.push_back(site); continue; }
                     if (target && t != target) { spdlog::error("Interface ortho: callers disagree"); return false; }
                     target = t;
-                    sites.push_back(reinterpret_cast<uintptr_t>(site + 5));
                 }
             if (!target) { spdlog::error("Interface ortho not found"); return false; }
-            spdlog::info("Interface ortho: exe+{:x}, {} callers", target - Code::Base(), sites.size());
+            for (auto call : callsToOtherMods) Code::SetCallTarget(call, target);
+            spdlog::info("Interface ortho: exe+{:x}, {} callers, {} taken back from another mod", target - Code::Base(), sites.size(), callsToOtherMods.size());
             ortho = safetyhook::create_inline(target, &Ortho);
             return bool(ortho);
         }

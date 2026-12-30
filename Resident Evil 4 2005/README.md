@@ -23,3 +23,10 @@ The default is 1280x800 (16:10, Steam Deck). Use your screen resolution.
   more at the sides. The HUD and menus stay 16:9 in the middle.
 
 `Multiplier` in `[FOV]` widens the view (1.0 = default).
+
+## 4. Optional: use it with re4_tweaks
+
+1. Install [re4_tweaks](https://github.com/nipkownix/re4_tweaks) first. Rename its `dinput8.dll` to `winmm.dll` and its `dinput8.ini` to `winmm.ini`.
+2. Install this mod.
+3. SteamOS / Proton launch option: `WINEDLLOVERRIDES="dinput8,winmm=n,b" %command%`
+4. On 16:10 and ultrawide screens, set `UltraWideAspectSupport = false` and `Remove16by10BlackBars = false` in `winmm.ini`.
