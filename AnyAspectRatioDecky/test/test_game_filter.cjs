@@ -68,7 +68,7 @@ test("the catalog and the README table write every game in title case, by the sa
   const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, "../catalog.json"), "utf8"));
   const names = [...catalog.mods, ...catalog.author_downloads].map((mod) => mod.name);
   const rows = fs.readFileSync(path.join(__dirname, "../../README.md"), "utf8").split(/\r?\n/)
-    .filter((line) => line.startsWith("|") && line.includes("store.steampowered.com")).map((line) => line.split("|")[1].trim());
+    .filter((line) => /^\|.*\]\(https:\/\/store\.steampowered\.com\/app\/\d/.test(line)).map((line) => line.split("|")[1].trim());
   assert.ok(rows.length > 200);
   // The catalog may write "The" where the rule cannot know that a subtitle starts.
   for (const name of [...names, ...rows]) assert.equal(gameTitle(name), name);

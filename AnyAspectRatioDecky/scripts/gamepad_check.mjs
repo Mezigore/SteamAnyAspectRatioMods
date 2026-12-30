@@ -2,7 +2,7 @@
 // It opens tabs, text pages and dialogs and moves the focus. It changes nothing. How the pages look: look_check.mjs.
 //   ssh -N -L 18080:127.0.0.1:8080 deck@<address>
 //   node scripts/gamepad_check.mjs 18080 [tabs|text]
-import { connect as connectTo, connectSteam, openPlugin, wait } from "./steam_page.mjs";
+import { connect as connectTo, connectSteam, literal, openPlugin, wait } from "./steam_page.mjs";
 
 const port = Number(process.argv[2] ?? 18080);
 const part = process.argv[3];
@@ -160,7 +160,7 @@ if (part !== "text") {
 const buttons = `[...document.querySelectorAll("button")].filter((button) => button.checkVisibility())`;
 const click = async (view, label) => {
   const found = await view(`(() => {
-    const button = ${buttons}.find((item) => item.textContent.trim().startsWith(${JSON.stringify(label)}));
+    const button = ${buttons}.find((item) => item.textContent.trim().startsWith(${literal(label)}));
     button?.focus();
     button?.click();
     return !!button;

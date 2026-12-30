@@ -1,6 +1,12 @@
 // Opens the plugin on a device and talks to Steam's pages. Tunnel first: ssh -N -L 18080:127.0.0.1:8080 deck@<address>
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const UNSAFE_IN_CODE = /[<>\u2028\u2029]/g;
+
+/** A value as code, to put into an expression for `connect`. */
+export const literal = (value) =>
+  JSON.stringify(value).replace(UNSAFE_IN_CODE, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** A function that runs an expression in one of Steam's pages; `.send` is the raw debugger call. */
 export async function connect(port, title) {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
@@ -12,8 +18,9 @@ export async function connect(port, title) {
   let id = 0;
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    pending.get(message.id)?.(message.result);
+    const resolve = pending.get(message.id);
     pending.delete(message.id);
+    if (typeof resolve === "function") resolve(message.result);
   };
   const send = (method, params) => new Promise((resolve) => {
     pending.set(++id, resolve);

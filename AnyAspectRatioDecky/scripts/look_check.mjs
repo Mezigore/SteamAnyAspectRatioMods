@@ -7,7 +7,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { connect, connectSteam, openPlugin, wait } from "./steam_page.mjs";
+import { connect, connectSteam, literal, openPlugin, wait } from "./steam_page.mjs";
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -132,7 +132,7 @@ function findFlaws(rootOf) {
 const problems = new Map();
 const steam = await connectSteam(port);
 const show = async (language) => {
-  await steam(`(${answerCalls})(${JSON.stringify({ games: GAMES, ini: INI, language })})`);
+  await steam(`(${answerCalls})(${literal({ games: GAMES, ini: INI, language })})`);
   await steam("DeckyPluginLoader.deckyState.closeActivePlugin()");
   await wait(120);
   await steam("DeckyPluginLoader.deckyState.setActivePlugin('AnyAspectRatio')");
@@ -163,7 +163,7 @@ try {
       }
       return false;
     };
-    const button = (text, start) => `[...document.querySelectorAll("button")].filter((node) => node.checkVisibility()).find((node) => { const text = node.textContent.trim(); return ${start ? "text.startsWith" : "text ==="}(${JSON.stringify(text)}); })`;
+    const button = (text, start) => `[...document.querySelectorAll("button")].filter((node) => node.checkVisibility()).find((node) => { const text = node.textContent.trim(); return ${start ? "text.startsWith" : "text ==="}(${literal(text)}); })`;
     const press = async (text, start = false, view = panel) => {
       if (!await until(view, `!!${button(text, start)}`)) throw new Error(`${language}: no button "${text}"`);
       await view(`${button(text, start)}.click()`);
@@ -185,7 +185,7 @@ try {
     };
 
     await show(language);
-    if (!await until(panel, `document.querySelectorAll("button[aria-pressed]").length === 3 && document.querySelectorAll("button[aria-pressed]")[2].textContent === ${JSON.stringify(say("Settings"))}`)) throw new Error(`${language}: the panel did not open`);
+    if (!await until(panel, `document.querySelectorAll("button[aria-pressed]").length === 3 && document.querySelectorAll("button[aria-pressed]")[2].textContent === ${literal(say("Settings"))}`)) throw new Error(`${language}: the panel did not open`);
     await tab(0);
     await until(panel, `!!${button(say("Edit"))}`);
     // Open every group: a fold stays from the last language.
