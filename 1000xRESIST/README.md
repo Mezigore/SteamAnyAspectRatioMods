@@ -22,11 +22,27 @@ Select your screen's resolution in the game under Settings, Display. To run anot
 
 ## 4. Settings (1000xRESIST_ARFix.ini)
 
-You can change these while the game runs, except Skip.
+You can change these while the game runs, except Skip. The default values keep the original look of the game.
 
 - Multiplier: field of view (1.0 = default, 0.5 to 2.0).
-- ColorFringe: strength of the colour edges at the sides of the picture (1.0 = as on a 16:9 screen, 0 = off for the sharpest picture).
 - MaxRatio: how far out the date display, notices and tips sit on wide screens. 21:9 (default) keeps them easy to see on 32:9 and 48:9, 16:9 = in the middle, 0 = at the edges of any screen.
 - Skip: skips the startup logos (default true).
+
+### Picture
+
+The game has no options for these. For clean edges set ColorFringe and Vignette to 0. For smoother edges set AntiAliasing to TAA.
+
+- ColorFringe: colour edges at the sides of the picture (1.0 = as on a 16:9 screen, 0 = off, up to 2.0).
+- Vignette: dark corners (1.0 = default, 0 = off).
+- LensDistortion: bent picture in some story scenes (1.0 = default, 0 = off).
+- DepthOfField: blur in front of and behind the focus (default true).
+- Bloom: glow around bright areas (1.0 = default, 0 = off, up to 2.0).
+- FilmGrain: noise in a few story scenes (1.0 = default, 0 = off, up to 2.0).
+- AntiAliasing: smooth edges. Default = the game's own weak setting, TAA = smoothest, SMAA = a little smoother and very clear, FXAA = fastest, Off.
+- Sharpness: sharper picture (0 = default, up to 3.0). Works with Default and TAA.
+
+Some story scenes use these effects on purpose. The settings change those scenes too.
+
+![What each setting does](https://raw.githubusercontent.com/TLin-Y/SteamAnyAspectRatioMods/main/1000xRESIST/graphic.jpg)
 
 The bundled winhttp.dll is from Ultimate ASI Loader. Its MIT license is included in the ZIP and in the repository root.

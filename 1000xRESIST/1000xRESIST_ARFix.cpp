@@ -141,6 +141,7 @@ namespace Il2Cpp
             std::size_t (*getFieldOffset)(void* field);
             void* (*resolveInternalCall)(const char* name);
             void* runtimeInvoke;
+            Class (*getObjectClass)(UnityObject object);
             std::int32_t (*getValueSize)(Class type, std::uint32_t* alignment);
             const void* (*getClassType)(Class type);
             UnityObject (*getTypeObject)(const void* type);
@@ -170,6 +171,7 @@ namespace Il2Cpp
                    LoadExport(exports.getFieldOffset, "il2cpp_field_get_offset") &&
                    LoadExport(exports.resolveInternalCall, "il2cpp_resolve_icall") &&
                    LoadExport(exports.runtimeInvoke, "il2cpp_runtime_invoke") &&
+                   LoadExport(exports.getObjectClass, "il2cpp_object_get_class") &&
                    LoadExport(exports.getValueSize, "il2cpp_class_value_size") &&
                    LoadExport(exports.getClassType, "il2cpp_class_get_type") &&
                    LoadExport(exports.getTypeObject, "il2cpp_type_get_object") &&
@@ -288,7 +290,9 @@ namespace Config
 {
     namespace
     {
-        constexpr float maxColorFringe = 2.0f;
+        constexpr float maxEffectStrength = 2.0f;
+        constexpr float maxSharpness = 3.0f;
+        constexpr int gameDefault = -1;
         constexpr float minFovMultiplier = 0.5f;
         constexpr float maxFovMultiplier = 2.0f;
         constexpr float defaultMaxHudAspect = 21.0f / 9.0f;
@@ -297,6 +301,13 @@ namespace Config
 
         std::atomic<float> fovMultiplier = 1.0f;
         std::atomic<float> colorFringe = 1.0f;
+        std::atomic<float> vignette = 1.0f;
+        std::atomic<float> lensDistortion = 1.0f;
+        std::atomic<float> depthOfField = 1.0f;
+        std::atomic<float> bloom = 1.0f;
+        std::atomic<float> filmGrain = 1.0f;
+        std::atomic<float> sharpness = 0.0f;
+        std::atomic<int> antiAliasing = gameDefault;
         std::atomic<float> maxHudAspect = defaultMaxHudAspect;
         std::atomic<bool> skipIntro = true;
         std::atomic<std::uint64_t> packedResolution = 0;
@@ -341,14 +352,29 @@ namespace Config
             return text.empty() ? fallback : _stricmp(text.c_str(), "true") == 0 || text == "1";
         }
 
-        float ReadMultiplier(const wchar_t* section, const wchar_t* key, float minimum, float maximum)
+        float ReadNumber(const wchar_t* section, const wchar_t* key, float minimum, float maximum, float fallback)
         {
             const std::string text = ReadText(section, key);
-            const float value = ParseNumber(text).value_or(1.0f);
+            const float value = ParseNumber(text).value_or(fallback);
             if (value >= minimum && value <= maximum)
                 return value;
-            SPDLOG_WARN("{} must be {}-{}; using 1.0.", text, minimum, maximum);
-            return 1.0f;
+            SPDLOG_WARN("{} must be {}-{}; using {}.", text, minimum, maximum, fallback);
+            return fallback;
+        }
+
+        float ReadStrength(const wchar_t* key, float maximum = maxEffectStrength)
+        {
+            return ReadNumber(L"Picture", key, 0.0f, maximum, 1.0f);
+        }
+
+        int ReadAntiAliasing()
+        {
+            constexpr const char* names[]{ "off", "fxaa", "smaa", "taa" };
+            const std::string text = ReadText(L"Picture", L"AntiAliasing");
+            for (int mode = 0; mode < static_cast<int>(std::size(names)); ++mode)
+                if (_stricmp(text.c_str(), names[mode]) == 0)
+                    return mode;
+            return gameDefault;
         }
 
         float ReadMaxHudAspect()
@@ -393,19 +419,29 @@ namespace Config
         void Load()
         {
             loadedWriteTime = WriteTime();
-            fovMultiplier = ReadMultiplier(L"FOV", L"Multiplier", minFovMultiplier, maxFovMultiplier);
-            colorFringe = ReadMultiplier(L"Picture", L"ColorFringe", 0.0f, maxColorFringe);
+            fovMultiplier = ReadNumber(L"FOV", L"Multiplier", minFovMultiplier, maxFovMultiplier, 1.0f);
+            colorFringe = ReadStrength(L"ColorFringe");
+            vignette = ReadStrength(L"Vignette", 1.0f);
+            lensDistortion = ReadStrength(L"LensDistortion", 1.0f);
+            bloom = ReadStrength(L"Bloom");
+            filmGrain = ReadStrength(L"FilmGrain");
+            depthOfField = ReadBool(L"Picture", L"DepthOfField", true) ? 1.0f : 0.0f;
+            sharpness = ReadNumber(L"Picture", L"Sharpness", 0.0f, maxSharpness, 0.0f);
+            antiAliasing = ReadAntiAliasing();
             maxHudAspect = ReadMaxHudAspect();
             skipIntro = ReadBool(L"Intro", L"Skip", true);
             const Size size = ReadResolution();
             packedResolution = static_cast<std::uint32_t>(size.width) |
                                (static_cast<std::uint64_t>(static_cast<std::uint32_t>(size.height)) << 32);
-            SPDLOG_INFO("Resolution={}x{} (0 = in-game), FOV Multiplier={:.3f}, ColorFringe={:.3f}, HUD MaxRatio={:.3f}, Skip intro={}.",
-                        size.width, size.height, fovMultiplier.load(), colorFringe.load(),
-                        maxHudAspect.load(), skipIntro.load());
+            SPDLOG_INFO("Resolution={}x{} (0 = in-game), FOV Multiplier={:.3f}, HUD MaxRatio={:.3f}, Skip intro={}.",
+                        size.width, size.height, fovMultiplier.load(), maxHudAspect.load(), skipIntro.load());
+            SPDLOG_INFO("ColorFringe={:.2f}, Vignette={:.2f}, LensDistortion={:.2f}, DepthOfField={}, Bloom={:.2f}, "
+                        "FilmGrain={:.2f}, AntiAliasing={}, Sharpness={:.2f}.",
+                        colorFringe.load(), vignette.load(), lensDistortion.load(), depthOfField.load() != 0.0f,
+                        bloom.load(), filmGrain.load(), antiAliasing.load(), sharpness.load());
         }
 
-        bool ReloadIfEdited()
+        bool ReloadChangesResolution()
         {
             constexpr ULONGLONG checkIntervalMilliseconds = 1000;
             static ULONGLONG nextCheck = 0;
@@ -417,8 +453,9 @@ namespace Config
             if (!time || time == loadedWriteTime)
                 return false;
             SPDLOG_INFO("{}.ini changed.", sFixName);
+            const std::uint64_t previousResolution = packedResolution;
             Load();
-            return true;
+            return packedResolution != previousResolution;
         }
     }
 }
@@ -788,41 +825,164 @@ namespace WorldInterface
     }
 }
 
-namespace ColorFringe
+namespace PictureEffects
 {
     namespace
     {
-        SafetyHookInline renderHook;
+        constexpr const char* postProcessing = "UnityEngine.Rendering.PostProcessing";
+
+        struct Effect
+        {
+            const char* name;
+            const char* strengthName;
+            const std::atomic<float>* strength;
+            bool isLimitedOnWideScreens = false;
+            Il2Cpp::Class type = nullptr;
+            std::size_t strengthOffset = 0;
+            SafetyHookInline enabledHook{};
+            SafetyHookInline renderHook{};
+        };
+
+        Effect effects[]{
+            { "ChromaticAberration", "intensity", &Config::colorFringe, true },
+            { "Vignette", "intensity", &Config::vignette },
+            { "LensDistortion", "intensity", &Config::lensDistortion },
+            { "Bloom", "intensity", &Config::bloom },
+            { "Grain", "intensity", &Config::filmGrain },
+            { "DepthOfField", nullptr, &Config::depthOfField }
+        };
         std::size_t settingsOffset = 0;
-        std::size_t intensityOffset = 0;
         std::size_t valueOffset = 0;
 
+        bool IsTurnedOff(UnityObject settings)
+        {
+            const auto type = Il2Cpp::exports.getObjectClass(settings);
+            return std::ranges::any_of(effects, [type](const Effect& effect) {
+                return effect.type == type && *effect.strength == 0.0f;
+            });
+        }
+
+        template <std::size_t Index>
+        bool OnIsEnabled(UnityObject settings, UnityObject context, MethodInfo method)
+        {
+            return !IsTurnedOff(settings) && effects[Index].enabledHook.unsafe_call<bool>(settings, context, method);
+        }
+
+        template <std::size_t Index>
         void OnRender(UnityObject renderer, UnityObject context, MethodInfo method)
         {
+            Effect& effect = effects[Index];
             const UnityObject settings = FieldAt<UnityObject>(renderer, settingsOffset);
-            const UnityObject parameter = settings ? FieldAt<UnityObject>(settings, intensityOffset) : nullptr;
+            const UnityObject parameter = settings ? FieldAt<UnityObject>(settings, effect.strengthOffset) : nullptr;
             if (!parameter)
             {
-                renderHook.unsafe_call<void>(renderer, context, method);
+                effect.renderHook.unsafe_call<void>(renderer, context, method);
                 return;
             }
-            float& intensity = FieldAt<float>(parameter, valueOffset);
-            const float original = intensity;
-            intensity *= Config::colorFringe * (std::min)(1.0f, 1.0f / Unity::RelativeAspect());
-            renderHook.unsafe_call<void>(renderer, context, method);
-            intensity = original;
+            float& strength = FieldAt<float>(parameter, valueOffset);
+            const float original = strength;
+            const float wideScreenLimit = effect.isLimitedOnWideScreens ? (std::min)(1.0f, 1.0f / Unity::RelativeAspect()) : 1.0f;
+            strength *= *effect.strength * wideScreenLimit;
+            effect.renderHook.unsafe_call<void>(renderer, context, method);
+            strength = original;
+        }
+
+        bool IsAlreadyHooked(void* code)
+        {
+            return std::ranges::any_of(effects, [code](const Effect& effect) {
+                return effect.enabledHook && effect.enabledHook.target() == code;
+            });
+        }
+
+        template <std::size_t Index>
+        void InstallEffect()
+        {
+            Effect& effect = effects[Index];
+            const std::string name = effect.name;
+            effect.type = Il2Cpp::FindClass(postProcessing, effect.name);
+            void* const isEnabled = Il2Cpp::FindMethodCode(effect.type, "IsEnabledAndSupported", 1);
+            bool isInstalled = IsAlreadyHooked(isEnabled) ||
+                               InstallHook(effect.enabledHook, isEnabled, OnIsEnabled<Index>, (name + ".IsEnabledAndSupported").c_str());
+            if (effect.strengthName)
+            {
+                const auto renderer = Il2Cpp::FindClass(postProcessing, (name + "Renderer").c_str());
+                isInstalled = isInstalled && Il2Cpp::FindFieldOffset(settingsOffset, renderer, "<settings>k__BackingField") &&
+                              Il2Cpp::FindFieldOffset(effect.strengthOffset, effect.type, effect.strengthName) &&
+                              InstallHook(effect.renderHook, Il2Cpp::FindMethodCode(renderer, "Render", 1), OnRender<Index>,
+                                          (name + "Renderer.Render").c_str());
+            }
+            if (!isInstalled)
+                SPDLOG_WARN("{} option is off for this game version.", name);
+        }
+
+        void Install()
+        {
+            if (!Il2Cpp::FindFieldOffset(valueOffset, Il2Cpp::FindClass(postProcessing, "FloatParameter"), "value"))
+                return;
+            [&]<std::size_t... Index>(std::index_sequence<Index...>) {
+                (InstallEffect<Index>(), ...);
+            }(std::make_index_sequence<std::size(effects)>{});
+        }
+    }
+}
+
+namespace AntiAliasing
+{
+    namespace
+    {
+        enum class Mode : int
+        {
+            None = 0,
+            Temporal = 3
+        };
+
+        struct Original
+        {
+            Mode mode;
+            float sharpness;
+            float jitterSpread;
+        };
+
+        SafetyHookInline preCullHook;
+        std::size_t modeOffset = 0;
+        std::size_t temporalOffset = 0;
+        std::size_t sharpnessOffset = 0;
+        std::size_t jitterSpreadOffset = 0;
+        std::unordered_map<UnityObject, Original> originals;
+
+        constexpr float fullJitterSpread = 0.75f;
+
+        void OnPreCull(UnityObject layer, MethodInfo method)
+        {
+            Mode& mode = FieldAt<Mode>(layer, modeOffset);
+            const UnityObject temporal = FieldAt<UnityObject>(layer, temporalOffset);
+            if (!temporal)
+            {
+                preCullHook.unsafe_call<void>(layer, method);
+                return;
+            }
+            float& sharpness = FieldAt<float>(temporal, sharpnessOffset);
+            float& jitterSpread = FieldAt<float>(temporal, jitterSpreadOffset);
+            const Original& original = originals.try_emplace(layer, Original{ mode, sharpness, jitterSpread }).first->second;
+            if (original.mode != Mode::None)
+            {
+                const int wanted = Config::antiAliasing;
+                mode = wanted == Config::gameDefault ? original.mode : static_cast<Mode>(wanted);
+                sharpness = original.sharpness + Config::sharpness;
+                jitterSpread = mode == Mode::Temporal && wanted != Config::gameDefault ? fullJitterSpread : original.jitterSpread;
+            }
+            preCullHook.unsafe_call<void>(layer, method);
         }
 
         bool Install()
         {
-            constexpr const char* postProcessing = "UnityEngine.Rendering.PostProcessing";
-            const auto renderer = Il2Cpp::FindClass(postProcessing, "ChromaticAberrationRenderer");
-            return Il2Cpp::FindFieldOffset(settingsOffset, renderer, "<settings>k__BackingField") &&
-                   Il2Cpp::FindFieldOffset(intensityOffset, Il2Cpp::FindClass(postProcessing, "ChromaticAberration"),
-                                           "intensity") &&
-                   Il2Cpp::FindFieldOffset(valueOffset, Il2Cpp::FindClass(postProcessing, "FloatParameter"), "value") &&
-                   InstallHook(renderHook, Il2Cpp::FindMethodCode(renderer, "Render", 1), OnRender,
-                               "ChromaticAberrationRenderer.Render");
+            const auto layer = Il2Cpp::FindClass(PictureEffects::postProcessing, "PostProcessLayer");
+            const auto temporal = Il2Cpp::FindClass(PictureEffects::postProcessing, "TemporalAntialiasing");
+            return Il2Cpp::FindFieldOffset(modeOffset, layer, "antialiasingMode") &&
+                   Il2Cpp::FindFieldOffset(temporalOffset, layer, "temporalAntialiasing") &&
+                   Il2Cpp::FindFieldOffset(sharpnessOffset, temporal, "sharpness") &&
+                   Il2Cpp::FindFieldOffset(jitterSpreadOffset, temporal, "jitterSpread") &&
+                   InstallHook(preCullHook, Il2Cpp::FindMethodCode(layer, "OnPreCull", 0), OnPreCull, "PostProcessLayer.OnPreCull");
         }
     }
 }
@@ -1193,7 +1353,7 @@ namespace Frame
 
         void OnBeforeCanvases(MethodInfo method)
         {
-            if (Config::ReloadIfEdited())
+            if (Config::ReloadChangesResolution())
                 Resolution::Reapply();
             Layout::ApplyIfScreenChanged();
             beforeCanvasesHook.unsafe_call<void>(method);
@@ -1225,8 +1385,9 @@ namespace Startup
                 return;
             }
             WorldInterface::Install();
-            if (!ColorFringe::Install())
-                SPDLOG_WARN("Color fringe option is off for this game version.");
+            PictureEffects::Install();
+            if (!AntiAliasing::Install())
+                SPDLOG_WARN("Anti-aliasing options are off for this game version.");
             if (!Intro::Install())
                 SPDLOG_WARN("Intro skip is off for this game version.");
         }
