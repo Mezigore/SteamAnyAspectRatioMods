@@ -12,14 +12,16 @@ This is the Decky Plugin Store build. The mods and their source live in [SteamAn
 
 ## Install
 
-Install **AnyAspectRatio** from the Decky Plugin Store, open it in the Decky menu and press **Scan for supported games**.
+Install **AnyAspectRatio** from the Decky Plugin Store, open it in the Decky menu. It finds your games by itself: turn on the switch of a game to apply its fix.
+
+**L1 / R1** switch tabs, **L2 / R2** scroll, **B** goes back.
 
 ## How the mods work
 
 Each mod is a small DLL that patches the game engine. Depending on the game, it adds a custom resolution, fixes the aspect ratio and adjusts the FOV, so you see the same view as at 16:9 with more of the scene around it.
 
 - The plugin only finds your games and copies the mod files into them. An applied mod stays in the game folder and works without the plugin.
-- To get new mods and mod updates, open the Mods tab and press **Update catalog & mods**.
+- New mods and mod updates arrive by themselves whenever you open the plugin.
 
 Adjust your system resolution and in-game resolution so the mod works properly:
 
