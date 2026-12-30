@@ -32,8 +32,12 @@ Height = 0
 
 [FOV]
 Multiplier = 1.0
+
+[Picture]
+ColorFringe = 1.0
 ```
 
 `Width` and `Height` set the resolution. `0` uses your screen resolution (borderless fullscreen). Any other size, for example `1280` and `800`, runs the game in a borderless window of that size.
 The in-game Screen Resolution and Display Mode settings are overridden by the mod.
 `Multiplier` scales the camera field of view (0.5 to 2.0), cutscenes included.
+`ColorFringe` sets the strength of the colored edges at the sides of the picture. `1.0` looks the same as on a 16:9 screen, `0.0` turns them off.

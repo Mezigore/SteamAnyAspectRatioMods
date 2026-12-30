@@ -2,6 +2,8 @@
 #include "version.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -73,11 +75,10 @@ namespace Config
 {
     namespace
     {
-        constexpr float minFovMultiplier = 0.5f;
-        constexpr float maxFovMultiplier = 2.0f;
         constexpr int maxDimension = 16384;
 
         float fovMultiplier = 1.0f;
+        float colorFringe = 1.0f;
         std::optional<Size> customResolution;
 
         bool RunningOnMacOS()
@@ -105,16 +106,17 @@ namespace Config
             return ascii;
         }
 
-        float ReadFovMultiplier(const std::filesystem::path& ini)
+        float ReadNumber(const std::filesystem::path& ini, const wchar_t* section, const wchar_t* key, float smallest,
+                         float largest)
         {
-            const std::string text = ReadAsciiText(ini, L"FOV", L"Multiplier");
+            const std::string text = ReadAsciiText(ini, section, key);
             if (text.empty())
                 return 1.0f;
             float value = 0.0f;
             const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (parsed.ec == std::errc{} && value >= minFovMultiplier && value <= maxFovMultiplier)
+            if (parsed.ec == std::errc{} && value >= smallest && value <= largest)
                 return value;
-            SPDLOG_WARN("FOV Multiplier must be {}-{}; using 1.0.", minFovMultiplier, maxFovMultiplier);
+            SPDLOG_WARN("A setting must be {}-{}; using 1.0.", smallest, largest);
             return 1.0f;
         }
 
@@ -134,11 +136,12 @@ namespace Config
 
         void Load(const std::filesystem::path& ini)
         {
-            fovMultiplier = ReadFovMultiplier(ini);
+            fovMultiplier = ReadNumber(ini, L"FOV", L"Multiplier", 0.5f, 2.0f);
+            colorFringe = ReadNumber(ini, L"Picture", L"ColorFringe", 0.0f, 1.0f);
             customResolution = ReadCustomResolution(ini);
             const Size logged = customResolution.value_or(Size{});
-            SPDLOG_INFO("Resolution={}x{} (0 = screen), FOV Multiplier={:.3f}.", logged.width, logged.height,
-                        fovMultiplier);
+            SPDLOG_INFO("Resolution={}x{} (0 = screen), FOV Multiplier={:.3f}, ColorFringe={:.2f}.", logged.width,
+                        logged.height, fovMultiplier, colorFringe);
         }
     }
 }
@@ -448,22 +451,23 @@ namespace ConsoleVariable
             return storage;
         }
 
-        Setter FindSetter(void* variable)
+        constexpr std::size_t methodCount = 22;
+
+        std::optional<std::size_t> FindSetterSlot(void* variable)
         {
             const CodePattern releaseMethod("48 85 C9 74 ? 48 8B 01 BA 01 00 00 00");
-            constexpr std::size_t methodCount = 22;
             const auto table = Read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(variable));
             if (!GameImage::Contains(table, methodCount * sizeof(void*)))
-                return nullptr;
+                return std::nullopt;
             const std::span methods(reinterpret_cast<const std::uintptr_t*>(table), methodCount);
             for (std::size_t slot = 0; slot + 1 < methodCount; ++slot)
             {
                 const auto method = GameImage::CodeAt(methods[slot], releaseMethod.Length());
                 const std::uintptr_t methodAfterRelease = methods[slot + 1];
                 if (method && releaseMethod.MatchesStartOf(*method) && GameImage::CodeAt(methodAfterRelease, 1))
-                    return reinterpret_cast<Setter>(methodAfterRelease);
+                    return slot + 1;
             }
-            return nullptr;
+            return std::nullopt;
         }
     }
 }
@@ -486,34 +490,63 @@ namespace Resolution
                         GameImage::Offset(reinterpret_cast<std::uintptr_t>(variableStorage)));
         }
 
-        void Request(Size size)
+        using MethodTable = std::array<std::uintptr_t, ConsoleVariable::methodCount>;
+
+        MethodTable guardedMethods{};
+        ConsoleVariable::Setter gameSetter = nullptr;
+
+        std::wstring WantedValue()
         {
-            constexpr std::uint32_t setByConsole = 0x09000000;
-            void* const variable = variableStorage ? *variableStorage : nullptr;
-            if (!variable)
-                return;
-            const auto setValue = ConsoleVariable::FindSetter(variable);
-            if (!setValue)
+            const Size size = Window::WantedSize(Window::Find());
+            if (!size.IsValid())
+                return {};
+            const wchar_t* const windowMode = Config::customResolution ? L"w" : L"wf";
+            return std::to_wstring(size.width) + L"x" + std::to_wstring(size.height) + windowMode;
+        }
+
+        void OnSetResolution(void* variable, const wchar_t* gameValue, std::uint32_t flags)
+        {
+            const std::wstring wanted = WantedValue();
+            gameSetter(variable, wanted.empty() ? gameValue : wanted.c_str(), flags);
+        }
+
+        void* WaitForVariable()
+        {
+            constexpr int attempts = 6000;
+            constexpr DWORD intervalMilliseconds = 10;
+            for (int attempt = 0; variableStorage && attempt < attempts; ++attempt, Sleep(intervalMilliseconds))
+                if (void* const variable = *variableStorage)
+                    return variable;
+            return nullptr;
+        }
+
+        void GuardVariable()
+        {
+            void* const variable = WaitForVariable();
+            const auto slot = variable ? ConsoleVariable::FindSetterSlot(variable) : std::nullopt;
+            if (!slot)
             {
                 SPDLOG_ERROR("r.SetRes has an unexpected layout; the game keeps its own resolution.");
                 variableStorage = nullptr;
                 return;
             }
-            const wchar_t* const windowMode = Config::customResolution ? L"w" : L"wf";
-            const std::wstring value = std::to_wstring(size.width) + L"x" + std::to_wstring(size.height) + windowMode;
-            setValue(variable, value.c_str(), setByConsole);
-            SPDLOG_INFO("Resolution set to {}x{}.", size.width, size.height);
+            const auto table = Read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(variable));
+            guardedMethods = Read<MethodTable>(table);
+            gameSetter = reinterpret_cast<ConsoleVariable::Setter>(guardedMethods[*slot]);
+            guardedMethods[*slot] = reinterpret_cast<std::uintptr_t>(OnSetResolution);
+            *static_cast<MethodTable**>(variable) = &guardedMethods;
+            SPDLOG_INFO("The game's resolution requests are replaced.");
         }
 
-        void ReapplyIfChanged(Size current)
+        void ApplyAtStart(Size current)
         {
             constexpr ULONGLONG checkIntervalMilliseconds = 2000;
-            constexpr int maxFailedAttempts = 10;
+            constexpr int maxAttempts = 10;
             static ULONGLONG nextCheck = 0;
-            static int failedAttempts = 0;
+            static int attemptsLeft = maxAttempts;
 
             const ULONGLONG now = GetTickCount64();
-            if (now < nextCheck)
+            if (attemptsLeft <= 0 || now < nextCheck || !gameSetter)
                 return;
             nextCheck = now + checkIntervalMilliseconds;
 
@@ -523,14 +556,221 @@ namespace Resolution
                 return;
             if (current == wanted)
             {
-                failedAttempts = 0;
+                attemptsLeft = 0;
                 return;
             }
-            if (failedAttempts >= maxFailedAttempts)
-                return;
-            ++failedAttempts;
-            SPDLOG_INFO("Viewport is {}x{}.", current.width, current.height);
-            Request(wanted);
+            --attemptsLeft;
+            constexpr std::uint32_t setByConsole = 0x09000000;
+            OnSetResolution(*variableStorage, L"", setByConsole);
+            SPDLOG_INFO("Viewport {}x{} set to {}x{}.", current.width, current.height, wanted.width, wanted.height);
+        }
+    }
+}
+
+namespace Lens
+{
+    namespace
+    {
+        std::atomic<float> screenAspect{ originalAspect };
+        std::int32_t fringeOffset = 0;
+        SafetyHookMid hook;
+
+        void OnFinishPictureSettings(SafetyHookContext& context)
+        {
+            const float wideness = (std::max)(1.0f, screenAspect.load(std::memory_order_relaxed) / originalAspect);
+            *reinterpret_cast<float*>(context.rbx + fringeOffset) *= Config::colorFringe / wideness;
+        }
+
+        bool Install()
+        {
+            const CodePattern storeTestFringe("C7 83 ? ? ? ? 00 00 A0 40 48 8B 03 F6 40 ? 01");
+            constexpr std::size_t offsetInStore = 2;
+            constexpr std::size_t storeLength = 10;
+            std::vector<std::uintptr_t> stores;
+            storeTestFringe.ForEachMatchInGame([&](std::uintptr_t store) { stores.push_back(store); });
+            if (stores.size() != 1)
+            {
+                SPDLOG_ERROR("Color fringe: {} candidates.", stores.size());
+                return false;
+            }
+            fringeOffset = Read<std::int32_t>(stores.front() + offsetInStore);
+            hook = safetyhook::create_mid(stores.front() + storeLength, OnFinishPictureSettings);
+            SPDLOG_INFO("Color fringe: game+0x{:X} (view +0x{:X}).", GameImage::Offset(stores.front()), fringeOffset);
+            return static_cast<bool>(hook);
+        }
+    }
+}
+
+namespace GameObject
+{
+    namespace
+    {
+        constexpr std::size_t classOffset = 0x10;
+        constexpr std::size_t nameOffset = 0x18;
+        constexpr std::size_t outerOffset = 0x20;
+        constexpr std::size_t nameTextOffset = 0x10;
+
+        std::uintptr_t nameChunks = 0;
+
+        std::uintptr_t ReadPointerSafely(std::uintptr_t address)
+        {
+            std::uintptr_t value = 0;
+            ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), &value, sizeof(value), nullptr);
+            return value;
+        }
+
+        bool IsHeapPointer(std::uintptr_t value)
+        {
+            constexpr std::uintptr_t lowest = 0x10000;
+            constexpr std::uintptr_t highest = 0x7FFFFFFFFFFF;
+            return value > lowest && value < highest && value % alignof(void*) == 0;
+        }
+
+        bool IsNameTable(std::uintptr_t candidate)
+        {
+            constexpr std::uint64_t firstName = 0x656E6F4E;
+            constexpr std::uint64_t textWithTerminator = 0xFFFFFFFFFF;
+            if (!IsHeapPointer(candidate))
+                return false;
+            const std::uintptr_t firstChunk = ReadPointerSafely(candidate);
+            const std::uintptr_t firstEntry = IsHeapPointer(firstChunk) ? ReadPointerSafely(firstChunk) : 0;
+            return IsHeapPointer(firstEntry) &&
+                   (ReadPointerSafely(firstEntry + nameTextOffset) & textWithTerminator) == firstName;
+        }
+
+        bool FindNames()
+        {
+            for (const GameImage::Section& section : GameImage::sections)
+            {
+                if (section.isCode)
+                    continue;
+                const std::uintptr_t begin = GameImage::AddressOf(section.content.data());
+                for (std::size_t at = 0; at + sizeof(void*) <= section.content.size(); at += sizeof(void*))
+                    if (const std::uintptr_t value = Read<std::uintptr_t>(begin + at); IsNameTable(value))
+                    {
+                        nameChunks = value;
+                        return true;
+                    }
+            }
+            return false;
+        }
+
+        std::string_view ClassNameOf(std::uintptr_t object)
+        {
+            constexpr std::uint32_t namesPerChunk = 0x4000;
+            const auto index = Read<std::uint32_t>(Read<std::uintptr_t>(object + classOffset) + nameOffset);
+            const auto chunk = Read<std::uintptr_t>(nameChunks + index / namesPerChunk * sizeof(void*));
+            const auto entry = Read<std::uintptr_t>(chunk + index % namesPerChunk * sizeof(void*));
+            return reinterpret_cast<const char*>(entry + nameTextOffset);
+        }
+
+        bool IsInside(std::uintptr_t object, std::string_view className)
+        {
+            while ((object = Read<std::uintptr_t>(object + outerOffset)) != 0)
+                if (ClassNameOf(object) == className)
+                    return true;
+            return false;
+        }
+    }
+}
+
+namespace Video
+{
+    namespace
+    {
+        using RemoveSlot = void (*)(std::uintptr_t slot, bool releasesChildren);
+        using PlaceSlot = void (*)(std::uintptr_t slot);
+
+        RemoveSlot gameRemoveSlot = nullptr;
+        PlaceSlot gamePlaceSlot = nullptr;
+        std::vector<std::uintptr_t> visibleSlots;
+
+        bool IsVisible()
+        {
+            return !visibleSlots.empty();
+        }
+
+        void OnRemoveSlot(std::uintptr_t slot, bool releasesChildren)
+        {
+            if (std::erase(visibleSlots, slot) && visibleSlots.empty())
+                SPDLOG_INFO("Video closed.");
+            gameRemoveSlot(slot, releasesChildren);
+        }
+
+        void OnPlaceSlot(std::uintptr_t slot)
+        {
+            constexpr std::size_t drawnSlotOffset = 0x68;
+            const bool isDrawn = Read<std::uintptr_t>(slot + drawnSlotOffset) != 0;
+            if (isDrawn && std::ranges::find(visibleSlots, slot) == visibleSlots.end() &&
+                GameObject::IsInside(slot, "GP_WBP_2DCinematic_C"))
+            {
+                if (visibleSlots.empty())
+                    SPDLOG_INFO("Video opened: black bars on.");
+                visibleSlots.push_back(slot);
+            }
+            gamePlaceSlot(slot);
+        }
+
+        std::optional<std::uintptr_t> FindPlaceFunction()
+        {
+            const CodePattern copyLayout("0F 10 49 38 48 89 CB 31 FF 48 8B 49 68 48 85 C9");
+            const CodePattern saveRegister("48 89 5C 24 10 57");
+            constexpr std::uintptr_t maxPrologueLength = 0x40;
+            std::vector<std::uintptr_t> functions;
+            copyLayout.ForEachMatchInGame([&](std::uintptr_t copy) {
+                for (std::uintptr_t start = copy; copy - start < maxPrologueLength; --start)
+                    if (const auto code = GameImage::CodeAt(start, saveRegister.Length());
+                        code && saveRegister.MatchesStartOf(*code))
+                    {
+                        functions.push_back(start);
+                        break;
+                    }
+            });
+            return functions.size() == 1 ? std::optional(functions.front()) : std::nullopt;
+        }
+
+        std::vector<std::uintptr_t> JumpsTo(std::uintptr_t function)
+        {
+            const CodePattern jump("E9 ? ? ? ?");
+            std::vector<std::uintptr_t> jumps;
+            jump.ForEachMatchInGame([&](std::uintptr_t address) {
+                if (GameImage::RipRelativeTarget(address + 1) == function)
+                    jumps.push_back(address);
+            });
+            return jumps;
+        }
+
+        std::uintptr_t* FindMethodEntry(std::uintptr_t function)
+        {
+            std::vector<std::uintptr_t> targets = JumpsTo(function);
+            targets.push_back(function);
+            for (const std::uintptr_t target : targets)
+                for (const GameImage::Section& section : GameImage::sections)
+                {
+                    const GameImage::Bytes wanted{ reinterpret_cast<const std::uint8_t*>(&target), sizeof(target) };
+                    if (const auto found = std::ranges::search(section.content, wanted); !found.empty())
+                        return reinterpret_cast<std::uintptr_t*>(GameImage::AddressOf(&found.front()));
+                }
+            return nullptr;
+        }
+
+        bool Install()
+        {
+            const auto function = FindPlaceFunction();
+            std::uintptr_t* const place = function ? FindMethodEntry(*function) : nullptr;
+            if (!place || !GameImage::CodeAt(place[-1], 1) || !GameObject::FindNames())
+                return false;
+            std::uintptr_t* const remove = place - 1;
+            DWORD protection = 0;
+            if (!VirtualProtect(remove, 2 * sizeof(*remove), PAGE_EXECUTE_READWRITE, &protection))
+                return false;
+            gameRemoveSlot = reinterpret_cast<RemoveSlot>(*remove);
+            gamePlaceSlot = reinterpret_cast<PlaceSlot>(*place);
+            *remove = reinterpret_cast<std::uintptr_t>(OnRemoveSlot);
+            *place = reinterpret_cast<std::uintptr_t>(OnPlaceSlot);
+            VirtualProtect(remove, 2 * sizeof(*remove), protection, &protection);
+            SPDLOG_INFO("Video pages watched at game+0x{:X}.", GameImage::Offset(reinterpret_cast<std::uintptr_t>(place)));
+            return true;
         }
     }
 }
@@ -663,20 +903,38 @@ namespace Projection
             if (!screen.IsValid() || !hasValidFov)
                 return;
             LogFirstUse(view, screen);
+            Lens::screenAspect.store(screen.Aspect(), std::memory_order_relaxed);
             const float halfTangent = HorizontalHalfTangent(view, screen.Aspect());
             data.matrix[0][0] = 1.0f / halfTangent;
             data.matrix[1][1] = screen.Aspect() / halfTangent;
         }
 
+        void KeepBlackBars(MinimalViewInfo& view, const std::uint8_t* axisConstraint, void* viewport,
+                           ProjectionData* data)
+        {
+            const auto gameConstraint = view.constrainAspectRatio;
+            const float gameAspect = view.aspectRatio;
+            view.constrainAspectRatio = 1;
+            view.aspectRatio = originalAspect;
+            hook.call<void>(&view, axisConstraint, viewport, data);
+            view.constrainAspectRatio = gameConstraint;
+            view.aspectRatio = gameAspect;
+        }
+
         void OnCalculateProjection(MinimalViewInfo* view, const std::uint8_t* axisConstraint, void* viewport,
                                    ProjectionData* data)
         {
+            if (Video::IsVisible())
+            {
+                KeepBlackBars(*view, axisConstraint, viewport, data);
+                return;
+            }
             const auto gameConstraint = view->constrainAspectRatio;
             view->constrainAspectRatio = 0;
             hook.call<void>(view, axisConstraint, viewport, data);
             view->constrainAspectRatio = gameConstraint;
 
-            Resolution::ReapplyIfChanged(data->viewRect.Extent());
+            Resolution::ApplyAtStart(data->viewRect.Extent());
             if (view->projectionMode == MinimalViewInfo::ProjectionMode::Perspective)
                 FillScreen(*view, *data);
         }
@@ -712,11 +970,16 @@ namespace
     {
         GameImage::Load();
         Resolution::FindVariable();
+        Resolution::GuardVariable();
         if (!Projection::Install())
         {
             ReportFailure("LIS2_ARFix: unsupported game version. See LIS2_ARFix.log.");
             return 1;
         }
+        if (!Video::Install())
+            SPDLOG_ERROR("Video pages not found; the scene stays visible beside videos.");
+        if (!Lens::Install())
+            SPDLOG_ERROR("Color fringe not found; the sides of an ultrawide screen may look blurry.");
         if (Config::customResolution)
             Window::KeepBorderlessForever();
         return 0;

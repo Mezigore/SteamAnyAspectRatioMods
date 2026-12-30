@@ -3221,8 +3221,8 @@
       "executable": "LIS2/Binaries/Win64/LIS2-Win64-Shipping.exe",
       "source": {
         "kind": "archive",
-        "path": "Life is Strange 2/Life-is-Strange-2-v1.0.0.zip",
-        "sha256": "192da9225876bb4d52e35362b28f45a8ab14ca66b122dbe72d6ace21948e4870",
+        "path": "Life is Strange 2/Life-is-Strange-2-v1.0.1.zip",
+        "sha256": "6815418cdffe75939aa9cdd934606ae2fcee3c91b4404ec038796b049c55cfa3",
         "destination": "LIS2/Binaries/Win64"
       },
       "display_tags": ["proton-only"],
