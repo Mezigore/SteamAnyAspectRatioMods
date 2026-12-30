@@ -13,7 +13,7 @@ rsync -a --delete "$REPO/AnyAspectRatioDecky/" "$APP/AnyAspectRatioDecky/" \
     --include '*/' --include '*.py' --include 'catalog.json' --include 'plugin.json' --exclude '*' \
     --prune-empty-dirs
 rsync -a --delete "$REPO/AnyAspectRatioDesktop/" "$APP/AnyAspectRatioDesktop/" \
-    --include 'backend.py' --include 'launch_setup.py' --include 'system_info.py' --exclude '*'
+    --include 'backend.py' --include 'launch_setup.py' --include 'steam_launch_options.py' --include 'system_info.py' --exclude '*'
 cp "$PROJECT_DIR/vendor/cacert.pem" "$CODESIGNING_FOLDER_PATH/cacert.pem"
 
 . "$PROJECT_DIR/vendor/Python.xcframework/build/utils.sh"

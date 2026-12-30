@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/AnyAspectRatio-iOS-<version>.ipa, unsigned: LiveContainer or the sideloading tool signs it.
+# Builds build/AnyAspectRatio-iOS-<plugin-version>.ipa; the app bundle keeps its own version.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -18,7 +18,11 @@ xcodegen generate
 xcodebuild -project AnyAspectRatio.xcodeproj -scheme AnyAspectRatio -configuration Release -sdk iphoneos \
     -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
 
-VERSION=$(sed -n 's/.*CFBundleShortVersionString: "\(.*\)"/\1/p' project.yml)
+VERSION=$(python3 -c '
+import json
+from pathlib import Path
+print(json.loads(Path("../AnyAspectRatioDecky/plugin.json").read_text(encoding="utf-8"))["version"])
+')
 rm -rf build/Payload "build/AnyAspectRatio-iOS-$VERSION.ipa"
 mkdir build/Payload
 cp -R build/dd/Build/Products/Release-iphoneos/AnyAspectRatio.app build/Payload/

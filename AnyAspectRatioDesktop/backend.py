@@ -259,6 +259,10 @@ class DesktopBackend:
             raise self._main.PluginError("The game is no longer installed. Scan again and retry.")
         return games[0]
 
+    @staticmethod
+    def release_asset_name(version: str) -> str:
+        return f"{PLUGIN_NAME}-Desktop-{version}-{RELEASE_SUFFIX}"
+
     def check_app_update(self) -> dict[str, object]:
         """The Decky updater's check, but for this OS's desktop release file."""
         from installer.plugin_updater import check_for_update, read_installed_version
@@ -267,7 +271,7 @@ class DesktopBackend:
         with self._main.log.on_error("App update check failed"):
             result = check_for_update(
                 self._plugin._update_repository(), read_installed_version(plugin_root()),
-                lambda version: f"{PLUGIN_NAME}-Desktop-{version}-{RELEASE_SUFFIX}",
+                self.release_asset_name,
             )
         if result["update_available"]:
             try:

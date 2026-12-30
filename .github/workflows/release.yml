@@ -3,6 +3,12 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      ios_only:
+        description: Build only the iOS IPA
+        required: false
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -11,6 +17,7 @@ permissions:
 
 jobs:
   plugin:
+    if: github.event_name != 'workflow_dispatch' || inputs.ios_only != true
     runs-on: windows-latest
     steps:
       # The catalog checksums are of the files as stored in the repository.
@@ -62,6 +69,7 @@ jobs:
           compression-level: 0
 
   desktop:
+    if: github.event_name != 'workflow_dispatch' || inputs.ios_only != true
     strategy:
       fail-fast: false
       matrix:
@@ -151,7 +159,7 @@ jobs:
           compression-level: 0
 
   draft:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && inputs.ios_only != true
     needs: [plugin, desktop, ios]
     runs-on: ubuntu-latest
     permissions:

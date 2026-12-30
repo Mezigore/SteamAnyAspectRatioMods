@@ -3,7 +3,6 @@ import dataclasses
 import json
 import logging
 import os
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -17,7 +16,6 @@ sys.path.insert(0, str(DESKTOP))
 import backend  # noqa: E402
 import madeira  # noqa: E402
 
-backend.RELEASE_ASSET = re.compile(rf"^{backend.PLUGIN_NAME}-iOS-v?\d+(?:\.\d+)*\.ipa$")
 NOT_MADEIRA = (
     "This app can set DLL overrides only for games in Madeira-based apps. "
     "Set them in your game app's own settings for this game."
@@ -29,6 +27,10 @@ def data_dir() -> Path:
 
 
 class IosBackend(backend.DesktopBackend):
+    @staticmethod
+    def release_asset_name(version: str) -> str:
+        return f"{backend.PLUGIN_NAME}-iOS-{version}.ipa"
+
     def __init__(self, data_folder: Path | None = None, logger: logging.Logger | None = None) -> None:
         super().__init__(data_folder or data_dir(), logger)
         from helper import platform_hooks

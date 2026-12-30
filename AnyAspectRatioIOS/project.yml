@@ -15,8 +15,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: AnyAspectRatio
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "2.6.0"
+        CFBundleVersion: "14"
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

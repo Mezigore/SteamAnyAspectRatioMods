@@ -11,11 +11,17 @@ REPO = Path(__file__).resolve().parents[3]
 for folder in (REPO / "AnyAspectRatioIOS/python", REPO / "AnyAspectRatioDesktop", REPO / "AnyAspectRatioDecky"):
     sys.path.insert(0, str(folder))
 
+import ios_backend  # noqa: E402
 import madeira  # noqa: E402
 from launch_setup import LaunchSetup  # noqa: E402
 
 IPAD_PRO_13 = 1376 / 1032
 SANABI = "Program Files (x86)/Steam/steamapps/common/SANABI"
+
+
+class ReleaseAssetTests(unittest.TestCase):
+    def test_ios_update_uses_the_plugin_release_version(self) -> None:
+        self.assertEqual("AnyAspectRatio-iOS-2.6.0.ipa", ios_backend.IosBackend.release_asset_name("2.6.0"))
 
 
 class ResolutionTests(unittest.TestCase):
