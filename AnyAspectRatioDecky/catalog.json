@@ -3272,8 +3272,8 @@
       "executable_alternatives": ["LiS.exe"],
       "source": {
         "kind": "archive",
-        "path": "Life is Strange Remastered/Life-is-Strange-Remastered-v1.0.1.zip",
-        "sha256": "276b89e5dcb0b426d235a8ff40bc96e7deb61031ce0665cb957189747de40ac3",
+        "path": "Life is Strange Remastered/Life-is-Strange-Remastered-v1.0.2.zip",
+        "sha256": "4dd352dfd9b4686f0e70fe14d32ebb57f7d404d7f76be38a926134b3e395a238",
         "destination": "LIS/Binaries/Win64"
       },
       "files": ["LIS/Binaries/Win64/dxgi.dll", "LIS/Binaries/Win64/LiS_ARFix.asi", "LIS/Binaries/Win64/LiS_ARFix.ini"],

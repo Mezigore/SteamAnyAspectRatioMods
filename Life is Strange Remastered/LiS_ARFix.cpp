@@ -3,6 +3,7 @@
 #include <safetyhook.hpp>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/rotating_file_sink.h>
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cmath>
@@ -99,6 +100,23 @@ namespace
                                              {"Autosave icon", -912.0f, 248.0f, 0.0f, 0.0f, 0.0f, 1.0f}};
     SafetyHookInline canvasSlotHook;
     bool usesScreenCorners = true;
+
+    struct GameClass
+    {
+        const wchar_t* name;
+        void* (*get)() = nullptr;
+
+        bool IsClassOf(const uint8_t* object) const
+        {
+            constexpr size_t objectClass = 0x10;
+            return object && *reinterpret_cast<void* const*>(object + objectClass) == get();
+        }
+    };
+
+    GameClass imageClass{L"UImage"};
+    GameClass mediaTextureClass{L"UMediaTexture"};
+    SafetyHookInline canvasSlotRemovalHook;
+    std::vector<const uint8_t*> visibleVideos;
 
     void Notify(const char* message)
     {
@@ -386,8 +404,25 @@ namespace
         }
     }
 
+    void ProjectBetweenBlackBars(uint8_t* view, uint8_t axis, void* viewport, uint8_t* data)
+    {
+        auto& aspect = *reinterpret_cast<float*>(view + layout.constrain - sizeof(float));
+        const uint8_t gameConstrain = view[layout.constrain];
+        const float gameAspect = aspect;
+        view[layout.constrain] |= 1;
+        aspect = referenceAspect;
+        projectionHook.call<void>(view, axis, viewport, data);
+        view[layout.constrain] = gameConstrain;
+        aspect = gameAspect;
+    }
+
     void __fastcall CalculateProjection(uint8_t* view, uint8_t axis, void* viewport, uint8_t* data)
     {
+        if (!visibleVideos.empty())
+        {
+            ProjectBetweenBlackBars(view, axis, viewport, data);
+            return;
+        }
         const uint8_t constrain = view[layout.constrain];
         view[layout.constrain] = constrain & ~1;
         projectionHook.call<void>(view, axis, viewport, data);
@@ -451,10 +486,33 @@ namespace
         return true;
     }
 
+    bool ShowsVideo(const uint8_t* slot)
+    {
+        constexpr size_t slotContent = 0x30;
+        constexpr size_t imageResource = 0x150;
+        const auto* widget = *reinterpret_cast<const uint8_t* const*>(slot + slotContent);
+        return imageClass.IsClassOf(widget) &&
+               mediaTextureClass.IsClassOf(*reinterpret_cast<const uint8_t* const*>(widget + imageResource));
+    }
+
+    void __fastcall RemoveCanvasSlot(uint8_t* slot, bool releasesChildren)
+    {
+        if (std::erase(visibleVideos, slot))
+            logFile->info("Video closed");
+        canvasSlotRemovalHook.call<void>(slot, releasesChildren);
+    }
+
     void __fastcall PlaceCanvasSlot(uint8_t* slot)
     {
+        const bool isNewVideo = canvasSlotRemovalHook && ShowsVideo(slot) &&
+                                std::find(visibleVideos.begin(), visibleVideos.end(), slot) == visibleVideos.end();
+        if (isNewVideo)
+        {
+            visibleVideos.push_back(slot);
+            logFile->info("Video opened: black bars on");
+        }
         auto& element = LayoutOf(slot);
-        const auto* corner = FindCornerElement(element);
+        const auto* corner = usesScreenCorners ? FindCornerElement(element) : nullptr;
         if (corner && FillWindowWithPanelOf(slot))
         {
             element.left -= (corner->cornerX - 0.5f) * hudWidth;
@@ -464,6 +522,60 @@ namespace
             logFile->info("{} moved to the screen corner", corner->name);
         }
         canvasSlotHook.call<void>(slot);
+    }
+
+    bool FindClass(GameClass& gameClass)
+    {
+        std::vector<int> name(sizeof(wchar_t), 0);
+        const auto* chars = reinterpret_cast<const uint8_t*>(gameClass.name);
+        name.insert(name.end(), chars, chars + (std::wcslen(gameClass.name) + 1) * sizeof(wchar_t));
+        std::vector<uintptr_t> texts;
+        ForEachMatch(name, false, [&](uintptr_t match) {
+            texts.push_back(match + sizeof(wchar_t));
+            return false;
+        });
+        ForEachMatch(Memory::PatternToBytes("4C 8D 05"), true, [&](uintptr_t loadName) {
+            if (std::find(texts.begin(), texts.end(), RipTarget(loadName + 3, 0)) == texts.end())
+                return false;
+            const auto* bytes = reinterpret_cast<const uint8_t*>(loadName);
+            for (size_t i = 7; i < 0x18; ++i)
+                if (bytes[i] == 0x48 && bytes[i + 1] == 0x8D && bytes[i + 2] == 0x15)
+                {
+                    const uintptr_t getter = RipTarget(loadName + i + 3, 0);
+                    if (InCode(getter))
+                        gameClass.get = reinterpret_cast<void* (*)()>(getter);
+                    break;
+                }
+            return gameClass.get != nullptr;
+        });
+        return gameClass.get != nullptr;
+    }
+
+    void HookCanvasSlotRemoval(uintptr_t placeFunction)
+    {
+        if (!FindClass(imageClass) || !FindClass(mediaTextureClass))
+        {
+            logFile->error("Video classes not found; videos show the scene at the sides");
+            return;
+        }
+        std::vector<int> address;
+        for (size_t i = 0; i < sizeof(placeFunction); ++i)
+            address.push_back(static_cast<int>(placeFunction >> (8 * i) & 0xFF));
+        uintptr_t entry = 0;
+        ForEachMatch(address, false, [&](uintptr_t match) {
+            entry = match;
+            return true;
+        });
+        const uintptr_t function = entry ? *reinterpret_cast<const uintptr_t*>(entry - sizeof(entry)) : 0;
+        if (!InCode(function))
+        {
+            logFile->error("Video removal function not found; videos show the scene at the sides");
+            return;
+        }
+        auto hook = SafetyHookInline::create(reinterpret_cast<void*>(function), RemoveCanvasSlot);
+        if (hook)
+            canvasSlotRemovalHook = std::move(*hook);
+        logFile->info("Video removal function: game+0x{:X}{}", function - imageBase, hook ? "" : ", hook failed");
     }
 
     void HookCanvasSlots()
@@ -484,6 +596,7 @@ namespace
             logFile->error("HUD placement function: {} candidates; the HUD keeps its 16:9 position", matches.size());
             return;
         }
+        HookCanvasSlotRemoval(function);
         auto hook = SafetyHookInline::create(reinterpret_cast<void*>(function), PlaceCanvasSlot,
                                              SafetyHookInline::StartDisabled);
         if (hook)
@@ -623,8 +736,7 @@ namespace
             Notify("LiS_ARFix: unsupported game version. See LiS_ARFix.log.");
             return 0;
         }
-        if (usesScreenCorners)
-            HookCanvasSlots();
+        HookCanvasSlots();
         FindVariable(setRes);
         if (screenPercentage > 0)
             FindVariable(screenPercentageVariable);

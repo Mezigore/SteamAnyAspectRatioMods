@@ -46,4 +46,4 @@ The in-game Screen Resolution setting is overridden by the mod.
 
 ## Known issues
 
-- Menus and episode artwork stay 16:9.
+- Menus, episode artwork and videos stay 16:9.
