@@ -511,6 +511,15 @@ namespace Window
             return ShrinkToFit(*custom, monitor);
         }
 
+        Size FitToScreenShape(Size size)
+        {
+            const RECT monitor = MonitorArea(Find());
+            if (IsRectEmpty(&monitor))
+                return size;
+            const Size screen{ monitor.right - monitor.left, monitor.bottom - monitor.top };
+            return { static_cast<int>(std::lround(size.height * screen.Aspect())), size.height };
+        }
+
         void MakeBorderless(HWND window, Size size)
         {
             constexpr LONG_PTR frameStyles = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
@@ -565,13 +574,19 @@ namespace Resolution
             lastSettings = wanted;
             Size& resolution = FieldAt<Size>(wanted.data(), resolutionOffset);
             const Size requested = resolution;
+            bool& isFullscreen = FieldAt<bool>(wanted.data(), fullscreenOffset);
             if (const auto custom = Window::CustomSize())
             {
                 resolution = *custom;
-                FieldAt<bool>(wanted.data(), fullscreenOffset) = false;
+                isFullscreen = false;
+            }
+            else if (isFullscreen)
+            {
+                resolution = Window::FitToScreenShape(requested);
             }
             applyHook.unsafe_call<void>(wanted.data(), keepAspect, method);
-            SPDLOG_INFO("Resolution {}x{} -> {}x{}.", requested.width, requested.height, resolution.width, resolution.height);
+            SPDLOG_INFO("Resolution {}x{} -> {}x{}, full screen={}.", requested.width, requested.height,
+                        resolution.width, resolution.height, isFullscreen);
         }
 
         void Reapply()

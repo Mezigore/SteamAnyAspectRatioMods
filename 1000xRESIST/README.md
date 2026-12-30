@@ -18,7 +18,7 @@ For Winlator / Wine, add the environment variable `WINEDLLOVERRIDES` with the va
 
 ## 3. Custom Aspect Ratio
 
-Select your screen's resolution in the game under Settings, Display. To run another size, edit `Width` and `Height` in `[Resolution]` in `1000xRESIST_ARFix.ini`. The game then runs in a borderless window of that size. On macOS the mod always uses the resolution set in the game.
+Select your screen's resolution in the game under Settings, Display. Full screen always fills your screen: with a 16:9 resolution the game keeps its height and takes the shape of your screen. To run another size, edit `Width` and `Height` in `[Resolution]` in `1000xRESIST_ARFix.ini`. The game then runs in a borderless window of that size. On macOS the mod always uses the resolution set in the game.
 
 ## 4. Settings (1000xRESIST_ARFix.ini)
 

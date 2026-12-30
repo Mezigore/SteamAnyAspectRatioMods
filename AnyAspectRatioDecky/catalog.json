@@ -28,8 +28,8 @@
       "executable": "1000xRESIST.exe",
       "source": {
         "kind": "archive",
-        "path": "1000xRESIST/1000xRESIST-v1.1.0.zip",
-        "sha256": "b58fdeb6e943fdc069bf3e8d76fe7cbf8793e67692d63f248e900ed869ed854a"
+        "path": "1000xRESIST/1000xRESIST-v1.1.1.zip",
+        "sha256": "18a3ae341ef34ed7768dc75e04e590c35343a05fed99f34e0218ded0472b05f0"
       },
       "files": ["winhttp.dll", "1000xRESIST_ARFix.asi", "1000xRESIST_ARFix.ini"],
       "ini_file": "1000xRESIST_ARFix.ini",

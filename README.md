@@ -81,7 +81,7 @@ The [MIT License](./LICENSE) applies only to original code and documentation aut
 
 | Game | Author | Steam ID | Version | Released | Details |
 |---|---|---|---|---|---|
-| 1000xRESIST | TLin-Y | [1675830](https://store.steampowered.com/app/1675830) | [v1.1.0](./1000xRESIST/1000xRESIST-v1.1.0.zip) | 2026-12-30 | [README](./1000xRESIST/README.md) |
+| 1000xRESIST | TLin-Y | [1675830](https://store.steampowered.com/app/1675830) | [v1.1.1](./1000xRESIST/1000xRESIST-v1.1.1.zip) | 2026-12-30 | [README](./1000xRESIST/README.md) |
 | Absolum | TLin-Y | [1904480](https://store.steampowered.com/app/1904480) | [v1.0.0](./Absolum/Absolum-v1.0.0.zip) | 2026-11-29 | [README](./Absolum/README.md) |
 | Ace Combat 8: Wings of Theve (Offline) | TLin-Y | [2288340](https://store.steampowered.com/app/2288340) | [v1.0.0](./ACE%20COMBAT%208%20Wings%20of%20Theve/ACE-COMBAT-8-Wings-of-Theve-v1.0.0.zip) | 2026-12-08 | [README](./ACE%20COMBAT%208%20Wings%20of%20Theve/README.md) |
 | AI: The Somnium Files | TLin-Y | [948740](https://store.steampowered.com/app/948740) | [v1.0.2](./AI%20The%20Somnium%20Files/AI-The-Somnium-Files-v1.0.2.zip) | 2026-12-04 | [README](./AI%20The%20Somnium%20Files/README.md) |
