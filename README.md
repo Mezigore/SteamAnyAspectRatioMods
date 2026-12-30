@@ -6,6 +6,8 @@ Play your favorite games at the aspect ratio you want (32:9 / 21:9 / 16:10 / 4:3
 
 [Jump to the full game mods list](#game-mods)
 
+(Also from me: [SteamDeckAnyVibration](https://github.com/TLin-Y/SteamDeckAnyVibration), 50–90% stronger or weaker vibration control for SteamOS.)
+
 ---
 
 New to mods? The [step-by-step guides](./docs/README.md) explain everything, no experience needed.
