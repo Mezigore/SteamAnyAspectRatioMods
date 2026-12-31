@@ -78,6 +78,24 @@
       }
     },
     {
+      "id": "afterimage",
+      "name": "Afterimage - Custom Aspect Ratio",
+      "steam_app_id": "1701520",
+      "install_dir": "Afterimage",
+      "executable": "Afterimage/Binaries/Win64/Afterimage-Win64-Shipping.exe",
+      "executable_alternatives": ["Afterimage.exe"],
+      "source": {
+        "kind": "archive",
+        "path": "Afterimage/Afterimage-v1.0.0.zip",
+        "sha256": "8d5c1fc08897480a16c0052cc05eb88a7aca7f0b13b23d2df6656a03681aba74",
+        "destination": "Afterimage/Binaries/Win64"
+      },
+      "files": ["Afterimage/Binaries/Win64/winhttp.dll", "Afterimage/Binaries/Win64/Afterimage_ARFix.asi", "Afterimage/Binaries/Win64/Afterimage_ARFix.ini"],
+      "ini_file": "Afterimage/Binaries/Win64/Afterimage_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["winhttp=n,b"]
+    },
+    {
       "id": "ai-the-somnium-files",
       "name": "AI: The Somnium Files - Custom Aspect Ratio",
       "steam_app_id": "948740",
