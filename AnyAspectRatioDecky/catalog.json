@@ -2621,8 +2621,8 @@
       "executable": "white_data/prog/win/bin/ffxiiiimg.exe",
       "source": {
         "kind": "archive",
-        "path": "external/rebtd7/FF13Fix/FF13-ARFix-with-FF13Fix-v1.1.0.zip",
-        "sha256": "69f5a08927ffb75a7abee1e99065c2402bd6e7024f2b342d2c4aa11c8c30866a",
+        "path": "external/rebtd7/FF13Fix/FF13-ARFix-with-FF13Fix-v2.0.0.zip",
+        "sha256": "11d1ad1cabd41f3ef35aeae7208c81d60653291c26f1a0cf99c1efdd6a17ea3f",
         "destination": "white_data/prog/win/bin"
       },
       "files": [
@@ -2633,7 +2633,7 @@
         "white_data/prog/win/bin/FF13Fix.ini"
       ],
       "ini_file": "white_data/prog/win/bin/FF13_ARFix.ini",
-      "ini_resolution": [{"section": "Resolution", "width": "TargetWidth", "height": "TargetHeight", "kind": "pixels"}],
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
       "wine_dll_overrides": ["d3d9,dinput8=n,b"],
       "credits": [
         {

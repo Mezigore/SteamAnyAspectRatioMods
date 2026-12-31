@@ -43,7 +43,7 @@ def _from_pack(archive):
 class CatalogInstallTests(GameTest):
     """Real catalog entries installed from the real archives in this repository."""
 
-    def test_ff13_asks_about_its_proxy_dll_then_installs_with_the_resolution(self) -> None:
+    def test_ff13_asks_about_its_proxy_dll_then_keeps_the_screen_size(self) -> None:
         ff13 = catalog_mod("final-fantasy-xiii")
         folder = ff13.source.destination
         self.write({f"{folder}/d3d9.dll": "existing proxy"})
@@ -55,8 +55,7 @@ class CatalogInstallTests(GameTest):
                 self.assert_files({f"{folder}/FF13Fix.ini": archive.read("FF13Fix.ini")})
             config = configparser.ConfigParser()
             config.read(self.game / ff13.ini_file, encoding="utf-8")
-            self.assertEqual((1280, 720, 1920, 1080), tuple(
-                config.getint("Resolution", key) for key in ("ReplaceWidth", "ReplaceHeight", "TargetWidth", "TargetHeight")))
+            self.assertEqual((0, 0), tuple(config.getint("Resolution", key) for key in ("Width", "Height")))
             self.remove(ff13, preserve_modified_ini=False)
         self.assertEqual([], [path for path in self.game.rglob("*") if path.is_file()])
 

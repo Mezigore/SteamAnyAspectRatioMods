@@ -6,13 +6,13 @@ The AnyAspectRatio package combines TLin-Y's aspect-ratio fix and rebtd7's FF13F
 
 ## Install
 
-Apply with the AnyAspectRatio plugin, or extract `FF13-ARFix-with-FF13Fix-v1.1.0.zip` beside `ffxiiiimg.exe` in `FINAL FANTASY XIII\white_data\prog\win\bin`.
+Apply with the AnyAspectRatio plugin, or extract `FF13-ARFix-with-FF13Fix-v2.0.0.zip` beside `ffxiiiimg.exe` in `FINAL FANTASY XIII\white_data\prog\win\bin`.
 
 On SteamOS / Winlator, use `WINEDLLOVERRIDES="d3d9,dinput8=n,b" %command%`. For a separate DXVK installation, see [FF13Fix's README](./FF13Fix_README.txt).
 
 ## Configuration
 
-In `FF13_ARFix.ini`, set `ReplaceWidth` and `ReplaceHeight` to the launcher's resolution, and `TargetWidth` and `TargetHeight` to the desired display resolution. The plugin's global resolution setting updates only the `TargetWidth` and `TargetHeight` pair.
+In `FF13_ARFix.ini`, `Width` and `Height` are 0 by default, which uses the size of your screen. Set both to use another size. The plugin's global resolution setting leaves 0 as it is. The resolution in the launcher is ignored.
 
 Edit `FF13Fix.ini` separately for FF13Fix options. The plugin's INI editor opens `FF13_ARFix.ini`; back up `FF13Fix.ini` before removing the combined mod if you want to keep custom FF13Fix settings.
 
