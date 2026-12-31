@@ -51,6 +51,7 @@ Our thanks to the creators of the external mods are in [external/THANKS.md](./ex
 - **TEODORMAX** — [FFXIII2UW](https://www.nexusmods.com/finalfantasyxiii2/mods/42) for Final Fantasy XIII-2 and [UltrawideFix](https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/35) for Lightning Returns.
 - **Twig** — [Undertale Widescreen Fix](https://steamcommunity.com/sharedfiles/filedetails/?id=2953302517) and [PvZWidescreenSteam](https://github.com/Twig6943/PvZWidescreenSteam) for Plants vs. Zombies, based on [PvZWidescreen](https://github.com/HenryJk/PvZWidescreen) by **HenryJk**.
 - **khazar321** — [khazar321](https://next.nexusmods.com/profile/khazar321) on Nexus Mods, co-author of the SIGNALIS fix since 1.1.0.
+- **Mezigore** — [Yakuza Kiwami talk bars fix](https://github.com/Mezigore/yakuza-kiwami-talk-bars) (MIT), packaged with DragonTweak for Yakuza Kiwami.
 - **SchuhBaum** — [SBCameraScroll](https://github.com/SchuhBaum/SBCameraScroll) (MIT): the scrolling camera and merged room pictures in the Rain World fix are built on it.
 - **TechieW** — [EldenRingMods](https://github.com/techiew/EldenRingMods) (MIT), packaged as the [Elden Ring Ultrawide Fix](https://www.nexusmods.com/eldenring/mods/7870), for offline play.
 - **p1xel8ted** — [UltrawideFixes](https://github.com/p1xel8ted/UltrawideFixes) for Hollow Knight and Hollow Knight: Silksong.
@@ -321,7 +322,7 @@ The [MIT License](./LICENSE) applies only to original code and documentation aut
 | Yakuza 4 Remastered | Lyall | [1105500](https://store.steampowered.com/app/1105500) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
 | Yakuza 5 Remastered | Lyall | [1105510](https://store.steampowered.com/app/1105510) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
 | Yakuza 6: The Song of Life | Lyall | [1388590](https://store.steampowered.com/app/1388590) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
-| Yakuza Kiwami | Lyall | [3717330](https://store.steampowered.com/app/3717330) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
+| Yakuza Kiwami | Lyall, Mezigore | [3717330](https://store.steampowered.com/app/3717330) | [v1.0](./external/Mezigore/YakuzaTalkBars/DragonTweak_0.0.6-with-YakuzaTalkBars-v1.0.zip) | 2026-12-30 | [README](./external/Mezigore/YakuzaTalkBars/README.md) |
 | Yakuza Kiwami 2 | Lyall | [3717340](https://store.steampowered.com/app/3717340) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
 | Yakuza Kiwami 2 (Legacy) | Lyall | [927380](https://store.steampowered.com/app/927380) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |
 | Yakuza Kiwami 3 & Dark Ties | Lyall | [3937550](https://store.steampowered.com/app/3937550) | [v0.0.6](./external/Lyall/DragonTweak/DragonTweak_0.0.6.zip) | 2026-01-21 | [DragonTweak](https://codeberg.org/Lyall/DragonTweak) |

@@ -8042,13 +8042,14 @@
       "executable": "runtime/media/startup.exe",
       "source": {
         "kind": "archive",
-        "path": "external/Lyall/DragonTweak/DragonTweak_0.0.6.zip",
-        "sha256": "97a23c3f506f2748b27508412142d1341a56308c9b8882c18f97ffac2e485047",
+        "path": "external/Mezigore/YakuzaTalkBars/DragonTweak_0.0.6-with-YakuzaTalkBars-v1.0.zip",
+        "sha256": "b14c996c76e427724fd0aad30061411544781245eef733d1fbf10a8864b7f517",
         "destination": "runtime/media"
       },
       "files": [
         "runtime/media/dinput8.dll",
         "runtime/media/DragonTweak.asi",
+        "runtime/media/YakuzaTalkBars.asi",
         "runtime/media/DragonTweak.ini"
       ],
       "ini_file": "runtime/media/DragonTweak.ini",
@@ -8067,6 +8068,15 @@
             {
               "label": "Ko-fi",
               "url": "https://ko-fi.com/W7W01UAI9"
+            }
+          ]
+        },
+        {
+          "name": "Mezigore",
+          "support": [
+            {
+              "label": "Yakuza Kiwami",
+              "url": "https://github.com/Mezigore/yakuza-kiwami-talk-bars"
             }
           ]
         }

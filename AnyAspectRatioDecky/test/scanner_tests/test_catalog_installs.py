@@ -13,6 +13,7 @@ from scanner.supported_game_scanner import match_supported_games
 
 REPOSITORY_ROOT = PLUGIN_ROOT.parent
 DRAGONTWEAK_ZIP = REPOSITORY_ROOT / "external/Lyall/DragonTweak/DragonTweak_0.0.6.zip"
+KIWAMI_ZIP = REPOSITORY_ROOT / "external/Mezigore/YakuzaTalkBars/DragonTweak_0.0.6-with-YakuzaTalkBars-v1.0.zip"
 DRAGONTWEAK_GAMES = (  # app id, install folder, executable
     ("3937550", "YakuzaKiwami3", "runtime/media/startup.exe"),
     ("3061810", "LikeADragonPirates", "runtime/media/startup.exe"),
@@ -61,11 +62,14 @@ class CatalogInstallTests(GameTest):
 
     def test_dragontweak_matches_installs_and_removes_for_every_yakuza_game(self) -> None:
         mods = {mod.steam_app_id: mod for mod in load_mod_catalog() if mod.mod_id.startswith("dragontweak-")}
-        with ZipFile(DRAGONTWEAK_ZIP) as archive:
-            self.assertIsNone(archive.testzip())
-            contents = {name: archive.read(name) for name in ("dinput8.dll", "DragonTweak.asi", "DragonTweak.ini")}
         for app_id, install_dir, executable in DRAGONTWEAK_GAMES:
             with self.subTest(app_id=app_id):
+                kiwami = app_id == "3717330"
+                package = KIWAMI_ZIP if kiwami else DRAGONTWEAK_ZIP
+                names = ("dinput8.dll", "DragonTweak.asi", *(("YakuzaTalkBars.asi",) if kiwami else ()), "DragonTweak.ini")
+                with ZipFile(package) as archive:
+                    self.assertIsNone(archive.testzip())
+                    contents = {name: archive.read(name) for name in names}
                 mod = mods[app_id]
                 folder = executable.rpartition("/")[0]
                 prefix = f"{folder}/" if folder else ""
@@ -80,11 +84,13 @@ class CatalogInstallTests(GameTest):
                                                    ).supported_games
                 self.assertEqual((str(self.game / executable), True, False),
                                  (matched.executable_path, matched.executable_found, matched.to_dict()["manual"]))
-                with _from_pack(DRAGONTWEAK_ZIP):
+                self.assertEqual(package, REPOSITORY_ROOT / mod.source.path)
+                with _from_pack(package):
                     self.apply(mod)
                 self.assert_files({f"{prefix}{name}": content for name, content in contents.items()})
                 self.assertEqual((contents["DragonTweak.ini"].decode("utf-8-sig"), True), read_mod_ini(mod, str(self.game)))
-                self.remove(mod)
+                with _from_pack(package):
+                    self.remove(mod)
                 self.assertEqual([self.game / executable], [path for path in self.game.rglob("*") if path.is_file()])
                 (self.game / executable).unlink()
 

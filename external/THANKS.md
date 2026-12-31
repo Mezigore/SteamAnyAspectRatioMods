@@ -19,6 +19,7 @@ Special thanks to:
 - [rebtd7](https://github.com/rebtd7/FF13Fix), for FF13Fix, and Nucleoprotein for OneTweakNG.
   If you enjoy their work, consider supporting them on [Ko-fi](https://ko-fi.com/loreciao).
 - [Nozomi Miyamori](https://github.com/nm004/ngs2-nm-plugin), for the Ninja Gaiden Sigma 2 NM Plugin.
+- [Mezigore](https://github.com/Mezigore/yakuza-kiwami-talk-bars), for the Yakuza Kiwami talk bars fix.
 - [Fiend Busa](https://www.nexusmods.com/ninjagaidenmastercollection/mods/37), for the Ninja Gaiden Sigma 2 Black Mod.
 
 Thanks to the contributors who found and fixed problems in my mods:
