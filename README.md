@@ -1,6 +1,6 @@
 # SteamAnyAspectRatioMods
 
-[![Game mods](https://img.shields.io/badge/Game%20mods-246-2EA043?style=for-the-badge)](#game-mods) [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/lin66961) [![Downloads (excl. mods)](https://img.shields.io/github/downloads/TLin-Y/SteamAnyAspectRatioMods/total?style=for-the-badge&label=Downloads%20%28excl.%20mods%29&color=0969DA)](https://github.com/TLin-Y/SteamAnyAspectRatioMods/releases)
+[![Game mods](https://img.shields.io/badge/Game%20mods-247-2EA043?style=for-the-badge)](#game-mods) [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/lin66961) [![Downloads (excl. mods)](https://img.shields.io/github/downloads/TLin-Y/SteamAnyAspectRatioMods/total?style=for-the-badge&label=Downloads%20%28excl.%20mods%29&color=0969DA)](https://github.com/TLin-Y/SteamAnyAspectRatioMods/releases)
 
 Play your favorite games at the aspect ratio you want (32:9 / 21:9 / 16:10 / 4:3 / 3:2 etc.), on the platform you choose. This collection provides easy to use, cross platform aspect ratio fixes for Steam games in Proton/Wine/Linux/MacOS/SteamOS/Windows/iOS/Android.
 
@@ -202,6 +202,7 @@ The [MIT License](./LICENSE) applies only to original code and documentation aut
 | Metal Gear Solid 3: Snake Eater - Master Collection Version | TLin-Y | [2131650](https://store.steampowered.com/app/2131650) | [v1.0.0](./METAL%20GEAR%20SOLID%203/METAL-GEAR-SOLID-3-v1.0.0.zip) | 2026-12-27 | [README](./METAL%20GEAR%20SOLID%203/README.md) |
 | Metal Gear Solid 4: Guns of the Patriots - Master Collection Version | TLin-Y | [2492670](https://store.steampowered.com/app/2492670) | [v1.0.0](./METAL%20GEAR%20SOLID%204/METAL-GEAR-SOLID-4-v1.0.0.zip) | 2026-12-27 | [README](./METAL%20GEAR%20SOLID%204/README.md) |
 | Metal Gear Solid - Master Collection Version | TLin-Y | [2131630](https://store.steampowered.com/app/2131630) | [v1.0.0](./METAL%20GEAR%20SOLID/METAL-GEAR-SOLID-v1.0.0.zip) | 2026-12-28 | [README](./METAL%20GEAR%20SOLID/README.md) |
+| Metal Gear Solid: Peace Walker - Master Collection Version | TLin-Y | [2492660](https://store.steampowered.com/app/2492660) | [v1.0.0](./METAL%20GEAR%20SOLID%20Peace%20Walker/METAL-GEAR-SOLID-PEACE-WALKER-v1.0.0.zip) | 2026-12-30 | [README](./METAL%20GEAR%20SOLID%20Peace%20Walker/README.md) |
 | Metal Gear Solid V: Ground Zeroes | Lyall | [311340](https://store.steampowered.com/app/311340) | [v0.0.3](./external/Lyall/MGSVFix/MGSVFix_0.0.3.zip) | 2026-06-11 | [MGSVFix](https://codeberg.org/Lyall/MGSVFix) |
 | Metal Gear Solid V: The Phantom Pain | Lyall | [287700](https://store.steampowered.com/app/287700) | [v0.0.3](./external/Lyall/MGSVFix/MGSVFix_0.0.3.zip) | 2026-06-11 | [MGSVFix](https://codeberg.org/Lyall/MGSVFix) |
 | Metal Gear Solid Δ: Snake Eater | Lyall | [2417610](https://store.steampowered.com/app/2417610) | [v0.0.6](./external/Lyall/MGSDeltaFix/MGSDeltaFix_0.0.6.zip) | 2025-11-01 | [MGSDeltaFix](https://codeberg.org/Lyall/MGSDeltaFix) |

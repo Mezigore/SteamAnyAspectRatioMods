@@ -3697,6 +3697,24 @@
       "wine_dll_overrides": ["d3d11=n,b"]
     },
     {
+      "id": "metal-gear-solid-peace-walker",
+      "name": "Metal Gear Solid: Peace Walker - Master Collection Version - Custom Aspect Ratio",
+      "steam_app_id": "2492660",
+      "install_dir": "MGS_PW",
+      "executable": "mgspw/METAL GEAR SOLID PEACE WALKER.exe",
+      "executable_alternatives": ["launcher/launcher.exe"],
+      "source": {
+        "kind": "archive",
+        "path": "METAL GEAR SOLID Peace Walker/METAL-GEAR-SOLID-PEACE-WALKER-v1.0.0.zip",
+        "sha256": "1c7a031fa12c2f2cbc7c1d2ea8eae6d7b45c9d031fe36188e1e44062ecb17cc7",
+        "destination": "mgspw"
+      },
+      "files": ["mgspw/winmm.dll", "mgspw/MGSPW_ARFix.asi", "mgspw/MGSPW_ARFix.ini"],
+      "ini_file": "mgspw/MGSPW_ARFix.ini",
+      "ini_resolution": [{"section": "Resolution", "width": "Width", "height": "Height", "kind": "pixels"}],
+      "wine_dll_overrides": ["winmm=n,b"]
+    },
+    {
       "id": "mgsvfix-gz",
       "name": "Metal Gear Solid V: Ground Zeroes - MGSVFix",
       "steam_app_id": "311340",
